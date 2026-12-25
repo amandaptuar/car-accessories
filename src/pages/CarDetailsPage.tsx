@@ -406,12 +406,7 @@ export function CarDetailsPage() {
           <>
             <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 sm:gap-4">
               {visibleProducts.slice(0, visibleLimit).map((p) => (
-                <ProductCard
-                  key={p.id}
-                  product={p}
-                  carName={car.name}
-                  fuelLabel={selectedFuel || undefined}
-                />
+                <ProductCard key={p.id} product={p} carName={car.name} />
               ))}
             </div>
             {visibleProducts.length > visibleLimit && (

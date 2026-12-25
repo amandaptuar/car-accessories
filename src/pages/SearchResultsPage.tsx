@@ -20,10 +20,12 @@ export function SearchResultsPage() {
   const [matchedCars, setMatchedCars] = useState<Car[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [visibleLimit, setVisibleLimit] = useState(24);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setVisibleLimit(24);
     Promise.all([
       dataService.getCars(),
       dataService.getProducts({
@@ -54,13 +56,13 @@ export function SearchResultsPage() {
     <div className="mx-auto max-w-7xl px-3 py-8 sm:px-6">
       <SeoHead
         title={q ? `Search: ${q} — AutoParts Hub` : 'Search Spare Parts — AutoParts Hub'}
-        description="Search Maruti Suzuki spare parts by car name, part name, SKU, or OEM part number."
+        description="Search Maruti Suzuki spare parts by car name, part name, or part number."
         canonicalPath="/search"
       />
 
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-          {q ? `Search Results for "${q}"` : 'Search Spare Parts & OEM Numbers'}
+          {q ? `Search Results for "${q}"` : 'Search Spare Parts & Part Numbers'}
         </h1>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="flex-1">
@@ -112,17 +114,7 @@ export function SearchResultsPage() {
         )}
       </div>
 
-      {matchedCars.length > 0 && !carIdParam && (
-        <section className="mt-8">
-          <h2 className="text-lg font-bold text-slate-900">Matching Maruti Suzuki Models</h2>
-          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-5 sm:gap-4">
-            {matchedCars.map((car) => (
-              <CarCard key={car.id} car={car} />
-            ))}
-          </div>
-        </section>
-      )}
-
+      {/* Matching Spare Parts Shown First */}
       <section className="mt-8">
         <h2 className="text-lg font-bold text-slate-900">
           Matching Spare Parts ({products.length})
@@ -137,7 +129,7 @@ export function SearchResultsPage() {
             <SearchX className="mx-auto h-10 w-10 text-slate-400" />
             <h3 className="mt-3 text-base font-semibold text-slate-900">No Matching Parts Found</h3>
             <p className="mt-1 text-sm text-slate-600">
-              Try searching by OEM part number (for example <code>16510M68K10</code>), part category, or select a Maruti model directly.
+              Try searching by part name (e.g. Oil Filter, Brake Pads), car name (e.g. Baleno), or part number (e.g. 16510M68K10).
             </p>
             <Link
               to="/cars"
@@ -147,13 +139,37 @@ export function SearchResultsPage() {
             </Link>
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 sm:gap-4">
-            {products.map((p) => (
-              <ProductCard key={p.id} product={p} carName={selectedCarObj?.name} />
-            ))}
-          </div>
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 sm:gap-4">
+              {products.slice(0, visibleLimit).map((p) => (
+                <ProductCard key={p.id} product={p} carName={selectedCarObj?.name} />
+              ))}
+            </div>
+            {products.length > visibleLimit && (
+              <div className="mt-6 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + 24)}
+                  className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-slate-300 bg-white px-6 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-700 hover:text-blue-700"
+                >
+                  Load More Parts ({products.length - visibleLimit} remaining)
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
+
+      {matchedCars.length > 0 && !carIdParam && (
+        <section className="mt-10">
+          <h2 className="text-lg font-bold text-slate-900">Matching Maruti Suzuki Models</h2>
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-5 sm:gap-4">
+            {matchedCars.map((car) => (
+              <CarCard key={car.id} car={car} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

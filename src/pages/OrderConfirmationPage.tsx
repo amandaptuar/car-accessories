@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, Package } from 'lucide-react';
+import { CheckCircle2, MessageCircle, Package } from 'lucide-react';
 import { dataService } from '../services/dataService';
 import { formatINR } from '../lib/pricing';
+import { buildOrderWhatsAppUrl } from '../lib/whatsapp';
+import { useStore } from '../context/StoreContext';
 import { SeoHead } from '../components/SeoHead';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Order } from '../types/database';
 
 export function OrderConfirmationPage() {
   const { orderNumber } = useParams<{ orderNumber: string }>();
+  const { settings } = useStore();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -103,8 +106,8 @@ export function OrderConfirmationPage() {
               <div key={item.id} className="flex items-center justify-between py-3 text-sm">
                 <div>
                   <div className="font-medium text-slate-900">{item.product_name}</div>
-                  <div className="text-xs text-slate-500">
-                    SKU: {item.internal_sku} • Qty: {item.quantity}
+                  <div className="font-mono text-xs text-slate-500">
+                    Part Number: {item.oem_number || '—'} • Qty: {item.quantity}
                   </div>
                 </div>
                 <div className="font-semibold text-slate-900">{formatINR(item.line_total)}</div>
@@ -114,6 +117,14 @@ export function OrderConfirmationPage() {
         </div>
 
         <div className="mt-6 flex flex-wrap gap-3">
+          <a
+            href={buildOrderWhatsAppUrl(order, settings)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-4 w-4" /> Send Order on WhatsApp
+          </a>
           <Link
             to={`/account/orders/${order.order_number}`}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"

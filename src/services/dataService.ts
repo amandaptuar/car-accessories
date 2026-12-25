@@ -2,6 +2,7 @@ import { isSupabaseConfigured, STORAGE_BUCKET, supabase } from '../lib/supabase'
 import { validateImageFile } from '../lib/imageValidation';
 import { filterProductsByVehicle, type VehicleSelectionFilter } from '../lib/compatibility';
 import { calculateCouponDiscount } from '../lib/pricing';
+import { searchProducts } from '../lib/search';
 import {
   adjustInventoryLocal,
   loadPreviewDb,
@@ -575,27 +576,7 @@ export const dataService = {
       list = filterProductsByVehicle(list, options.vehicle);
     }
     if (options?.searchQuery && options.searchQuery.trim()) {
-      const tokens = options.searchQuery
-        .toLowerCase()
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-      list = list.filter((p) => {
-        const haystack = [
-          p.name,
-          p.description,
-          p.internal_sku,
-          p.oem_number || '',
-          p.manufacturer_part_number || '',
-          p.brand,
-          p.category_name || '',
-          p.subcategory_name || '',
-          ...p.compatibility.map((c) => `${c.car_name || ''} ${c.generation_name || ''} ${c.fuel_type || ''}`),
-        ]
-          .join(' ')
-          .toLowerCase();
-        return tokens.every((tok) => haystack.includes(tok));
-      });
+      list = searchProducts(list, options.searchQuery);
     }
     return list;
   },
@@ -1262,52 +1243,40 @@ export const dataService = {
 
   // ---------------- REVIEWS, RETURNS, SUPPORT, CUSTOMERS ----------------
   async getProductReviews(productId: string): Promise<Review[]> {
-    if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().reviews.filter((r) => r.product_id === productId && r.is_approved);
+    try {
+      const localList = JSON.parse(localStorage.getItem('aph_product_reviews_v1') || '[]') as Review[];
+      const fromKey = localList.filter((r) => r.product_id === productId && r.is_approved);
+      if (fromKey.length > 0) return fromKey;
+    } catch {
+      // Ignore storage parse error
     }
-    const { data, error } = await supabase
-      .from('reviews')
-      .select('*, users(full_name)')
-      .eq('product_id', productId)
-      .eq('is_approved', true)
-      .order('created_at', { ascending: false });
-    if (error) return [];
-    return (data || []).map((r: Record<string, unknown>) => ({
-      ...(r as unknown as Review),
-      user_name: (r.users as { full_name?: string } | undefined)?.full_name || 'Verified Buyer',
-    }));
+    return loadPreviewDb().reviews.filter((r) => r.product_id === productId && r.is_approved);
   },
 
-  async submitReview(review: { product_id: string; user_id: string; user_name: string; rating: number; title: string; comment: string }): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
-      const hasOrdered = db.orders.some(
-        (o) => o.user_id === review.user_id && o.items?.some((i) => i.product_id === review.product_id)
-      );
-      db.reviews.unshift({
-        id: newId('rev'),
-        product_id: review.product_id,
-        user_id: review.user_id,
-        user_name: review.user_name,
-        rating: review.rating,
-        title: review.title,
-        comment: review.comment,
-        is_verified_purchase: hasOrdered,
-        is_approved: true,
-        created_at: new Date().toISOString(),
-      });
-      savePreviewDb(db);
-      return;
-    }
-    const { error } = await supabase.from('reviews').insert({
+  async submitReview(review: { product_id: string; user_id?: string | null; user_name: string; rating: number; title: string; comment: string }): Promise<void> {
+    const newRev: Review = {
+      id: newId('rev'),
       product_id: review.product_id,
-      user_id: review.user_id,
+      user_id: review.user_id || 'guest',
+      user_name: review.user_name.trim() || 'Verified Customer',
       rating: review.rating,
-      title: review.title,
-      comment: review.comment,
+      title: review.title.trim(),
+      comment: review.comment.trim(),
       is_verified_purchase: false,
-    });
-    if (error) throw error;
+      is_approved: true,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      const existing = JSON.parse(localStorage.getItem('aph_product_reviews_v1') || '[]') as Review[];
+      localStorage.setItem('aph_product_reviews_v1', JSON.stringify([newRev, ...existing]));
+    } catch {
+      // Ignore storage error
+    }
+
+    const db = loadPreviewDb();
+    db.reviews.unshift(newRev);
+    savePreviewDb(db);
   },
 
   async requestReturn(orderId: string, userId: string, reason: string): Promise<void> {

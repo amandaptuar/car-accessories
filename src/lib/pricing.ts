@@ -8,6 +8,11 @@ export function formatINR(amount: number): string {
   }).format(amount);
 }
 
+export function formatMarutiMRP(amount: number): string {
+  const whole = Math.round(Math.max(0, Number(amount) || 0));
+  return whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
 export function getEffectivePrice(sellingPrice: number, discountPercent: number): number {
   const safePrice = Math.max(0, Number(sellingPrice) || 0);
   const safeDiscount = Math.min(95, Math.max(0, Number(discountPercent) || 0));

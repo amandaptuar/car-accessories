@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, Printer, Truck, X, XCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, MessageCircle, Printer, RefreshCw, Truck, X, XCircle } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import { formatINR } from '../../lib/pricing';
+import { buildOrderWhatsAppUrl } from '../../lib/whatsapp';
+import { useStore } from '../../context/StoreContext';
 import { StatusBadge } from '../../components/StatusBadge';
 import type { Order, OrderStatus, ReturnRequest } from '../../types/database';
 
@@ -28,6 +30,7 @@ const NEXT_STATUS_ACTION: Partial<Record<OrderStatus, { next: OrderStatus; label
 };
 
 export function AdminOrdersTab() {
+  const { settings, refreshSettings } = useStore();
   const [orders, setOrders] = useState<Order[]>([]);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [search, setSearch] = useState('');
@@ -38,7 +41,19 @@ export function AdminOrdersTab() {
   const [courier, setCourier] = useState('');
   const [tracking, setTracking] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState(settings.support_phone || '');
   const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setWhatsappNumber(settings.support_phone || '');
+  }, [settings.support_phone]);
+
+  const handleSaveWhatsAppNumber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await dataService.updateWebsiteSettings({ support_phone: whatsappNumber.trim() });
+    await refreshSettings();
+    setMsg('Store WhatsApp number updated for checkout order messages.');
+  };
 
   const load = async () => {
     const [o, r] = await Promise.all([
@@ -109,14 +124,49 @@ export function AdminOrdersTab() {
             Track COD orders, advance dispatch stages in one click, add courier details, and print GST invoices.
           </p>
         </div>
-        <input
-          type="search"
-          placeholder="Search Order ID, customer, mobile..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 sm:w-64"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            placeholder="Search Order ID, customer, mobile..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 sm:w-60"
+          />
+          <button
+            type="button"
+            onClick={() => load()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </button>
+        </div>
       </div>
+
+      {/* Store WhatsApp Receiving Number Bar */}
+      <form
+        onSubmit={handleSaveWhatsAppNumber}
+        className="flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="flex items-center gap-2 font-medium text-emerald-900">
+          <MessageCircle className="h-4 w-4 shrink-0 text-emerald-700" />
+          <span>Store WhatsApp Number (orders with part numbers go here):</span>
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={whatsappNumber}
+            onChange={(e) => setWhatsappNumber(e.target.value)}
+            placeholder="e.g. +91 9876543210"
+            className="h-8 w-44 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs text-slate-900"
+          />
+          <button
+            type="submit"
+            className="h-8 rounded-lg bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-700"
+          >
+            Save WhatsApp
+          </button>
+        </div>
+      </form>
 
       {/* Status Filter Pills */}
       <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -233,6 +283,14 @@ export function AdminOrdersTab() {
               </p>
             </div>
             <div className="no-print flex items-center gap-2">
+              <a
+                href={buildOrderWhatsAppUrl(selectedOrder, settings)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Order
+              </a>
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -264,8 +322,8 @@ export function AdminOrdersTab() {
                   <div key={i.id} className="flex justify-between py-2">
                     <div>
                       <div className="font-semibold text-slate-900">{i.product_name}</div>
-                      <div className="text-[11px] text-slate-500">
-                        SKU: {i.internal_sku} {i.oem_number ? `• OEM: ${i.oem_number}` : ''} • Qty: {i.quantity} (GST {i.gst_rate}%)
+                      <div className="font-mono text-[11px] text-slate-500">
+                        Part Number: {i.oem_number || '—'} • Qty: {i.quantity} (GST {i.gst_rate}%)
                       </div>
                     </div>
                     <span className="font-semibold text-slate-900">{formatINR(i.line_total)}</span>

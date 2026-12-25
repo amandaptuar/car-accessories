@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, Truck } from 'lucide-react';
+import { CheckCircle2, MessageCircle, Truck } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import { formatINR } from '../../lib/pricing';
+import { buildOrderWhatsAppUrl } from '../../lib/whatsapp';
 import { useAuth } from '../../context/AuthContext';
+import { useStore } from '../../context/StoreContext';
 import { SeoHead } from '../../components/SeoHead';
 import { StatusBadge } from '../../components/StatusBadge';
 import type { Order } from '../../types/database';
@@ -21,6 +23,7 @@ const TRACKING_STEPS = [
 export function OrderDetailsPage() {
   const { orderNumber } = useParams<{ orderNumber: string }>();
   const { user } = useAuth();
+  const { settings } = useStore();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [returnReason, setReturnReason] = useState('');
@@ -79,7 +82,15 @@ export function OrderDetailsPage() {
             Placed on {new Date(order.created_at).toLocaleString('en-IN')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={buildOrderWhatsAppUrl(order, settings)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Order
+          </a>
           <StatusBadge status={order.order_status} />
           <StatusBadge status={`Payment: ${order.payment_status}`} />
         </div>
@@ -147,7 +158,7 @@ export function OrderDetailsPage() {
               <div key={item.id} className="flex justify-between py-2.5 text-xs">
                 <div>
                   <div className="font-semibold text-slate-900">{item.product_name}</div>
-                  <div className="text-slate-500">SKU: {item.internal_sku} • Qty: {item.quantity}</div>
+                  <div className="font-mono text-slate-500">Part Number: {item.oem_number || '—'} • Qty: {item.quantity}</div>
                 </div>
                 <div className="font-semibold text-slate-900">{formatINR(item.line_total)}</div>
               </div>

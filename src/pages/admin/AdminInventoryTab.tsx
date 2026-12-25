@@ -318,7 +318,7 @@ export function AdminInventoryTab() {
                                 {p.name}
                               </div>
                               <div className="mt-0.5 font-mono text-[11px] text-slate-500">
-                                {p.internal_sku} {p.oem_number ? `• OEM: ${p.oem_number}` : ''}
+                                {p.oem_number ? `Part No: ${p.oem_number}` : p.internal_sku}
                               </div>
                             </div>
                           </div>

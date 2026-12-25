@@ -78,18 +78,6 @@ export function HomePage() {
             <div className="mt-6">
               <GlobalSearchBar large />
             </div>
-            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-400">
-              <span>Quick lookup:</span>
-              {['Baleno oil filter', '16510M68K10', 'Swift clutch', 'Brake pads'].map((term) => (
-                <Link
-                  key={term}
-                  to={`/search?q=${encodeURIComponent(term)}`}
-                  className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 transition hover:border-blue-500 hover:text-white"
-                >
-                  {term}
-                </Link>
-              ))}
-            </div>
           </div>
         </div>
       </section>

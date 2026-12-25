@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { LazyImage } from './LazyImage';
 import {
   Armchair,
   ArrowRight,
@@ -12,6 +13,7 @@ import {
   LayoutGrid,
   Layers,
   Navigation,
+  Package,
   Sliders,
   Snowflake,
   Sparkles,
@@ -32,16 +34,27 @@ interface CategoryCardProps {
 function getCategoryIcon(slug: string, isAllCard?: boolean) {
   if (isAllCard || slug === 'all') return <LayoutGrid className="h-5 w-5 text-blue-700" />;
   switch (slug) {
+    case 'air-conditioning':
     case 'ac-heater':
       return <Snowflake className="h-5 w-5 text-blue-700" />;
     case 'body':
       return <Car className="h-5 w-5 text-blue-700" />;
-    case 'brakes':
-      return <Disc className="h-5 w-5 text-blue-700" />;
+    case 'car-care':
+      return <Sparkles className="h-5 w-5 text-blue-700" />;
+    case 'do-it-yourself':
+      return <Wrench className="h-5 w-5 text-blue-700" />;
+    case 'electrical':
     case 'electric-components':
       return <Zap className="h-5 w-5 text-blue-700" />;
     case 'engine':
       return <Cog className="h-5 w-5 text-blue-700" />;
+    case 'service-combo-packs':
+      return <Package className="h-5 w-5 text-blue-700" />;
+    case 'suspension-braking':
+    case 'brakes':
+      return <Disc className="h-5 w-5 text-blue-700" />;
+    case 'transmission':
+      return <GitBranch className="h-5 w-5 text-blue-700" />;
     case 'exhaust-system':
       return <Wind className="h-5 w-5 text-blue-700" />;
     case 'fuel-supply':
@@ -52,14 +65,10 @@ function getCategoryIcon(slug: string, isAllCard?: boolean) {
       return <Navigation className="h-5 w-5 text-blue-700" />;
     case 'suspensions':
       return <Sliders className="h-5 w-5 text-blue-700" />;
-    case 'transmission':
-      return <GitBranch className="h-5 w-5 text-blue-700" />;
     case 'trims':
       return <Layers className="h-5 w-5 text-blue-700" />;
     case 'wheel-drive':
       return <CircleDot className="h-5 w-5 text-blue-700" />;
-    case 'car-care':
-      return <Sparkles className="h-5 w-5 text-blue-700" />;
     default:
       return <Wrench className="h-5 w-5 text-blue-700" />;
   }
@@ -84,10 +93,9 @@ export function CategoryCard({ category, to, partCount, subHighlights, isAllCard
           </div>
           {!isAllCard ? (
             <div className="h-14 w-16 overflow-hidden rounded-lg border border-slate-100 bg-white p-1">
-              <img
+              <LazyImage
                 src={category.image_url || '/images/parts/oil-filter.jpg'}
                 alt={category.name}
-                loading="lazy"
                 className="h-full w-full object-contain transition duration-300 group-hover:scale-105"
               />
             </div>

@@ -10,12 +10,14 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  MessageCircle,
   ShoppingBag,
   Truck,
   X,
 } from 'lucide-react';
 import { dataService } from '../services/dataService';
 import { calculateCartTotals, findShippingRuleForPin, formatINR } from '../lib/pricing';
+import { buildOrderWhatsAppUrl } from '../lib/whatsapp';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import type { Order, ShippingRule } from '../types/database';
@@ -230,7 +232,7 @@ export function CheckoutModal({ open, onClose }: CheckoutModalProps) {
               </button>
             </div>
 
-            {/* Clean Compact Summary */}
+            {/* Clean Compact Summary + Ordered Parts with Part Numbers */}
             <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left text-xs">
               <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
                 <span className="font-semibold text-slate-600">Payment Mode</span>
@@ -242,6 +244,24 @@ export function CheckoutModal({ open, onClose }: CheckoutModalProps) {
                 <span className="font-semibold text-slate-600">Payable at Delivery</span>
                 <span className="text-sm font-bold text-slate-900">{formatINR(completedOrder.total_amount)}</span>
               </div>
+              {(completedOrder.items || []).length > 0 && (
+                <div className="border-b border-slate-200 pb-2.5">
+                  <span className="font-semibold text-slate-600">Ordered Parts</span>
+                  <div className="mt-1.5 space-y-1.5">
+                    {(completedOrder.items || []).map((item) => (
+                      <div key={item.id} className="flex items-start justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 border border-slate-200">
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-slate-900">{item.product_name}</div>
+                          <div className="font-mono text-[11px] text-slate-600">
+                            Part Number: {item.oem_number || '—'} • Qty: {item.quantity}
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-semibold text-slate-900">{formatINR(item.line_total)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <span className="font-semibold text-slate-600">Delivering To</span>
                 <p className="mt-0.5 leading-relaxed text-slate-700">
@@ -253,7 +273,17 @@ export function CheckoutModal({ open, onClose }: CheckoutModalProps) {
               </div>
             </div>
 
-            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+            <a
+              href={buildOrderWhatsAppUrl(completedOrder, settings)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>Send Order on WhatsApp (with Part Numbers)</span>
+            </a>
+
+            <div className="mt-3 flex flex-col gap-2.5 sm:flex-row">
               <button
                 type="button"
                 onClick={() => {

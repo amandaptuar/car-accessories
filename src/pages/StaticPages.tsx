@@ -274,7 +274,7 @@ export function ContactPage() {
                   <textarea
                     required
                     rows={4}
-                    placeholder="Write your question or OEM part number..."
+                    placeholder="Write your question or part number..."
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"

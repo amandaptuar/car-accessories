@@ -33,7 +33,7 @@ import type {
   WebsiteSettings,
 } from '../types/database';
 
-const STORAGE_KEY = 'autoparts_hub_preview_state_v6';
+const STORAGE_KEY = 'autoparts_hub_preview_state_v7';
 
 export interface PreviewDatabase {
   users: (UserProfile & { passwordHash?: string })[];
@@ -111,7 +111,17 @@ interface PersistedPreviewDelta {
 const SEED_PRODUCT_BY_ID = new Map(SEED_PRODUCTS.map((p) => [p.id, p]));
 
 let cachedDb: PreviewDatabase | null = null;
+let lastRawSnapshot: string | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY) {
+      cachedDb = null;
+      lastRawSnapshot = null;
+    }
+  });
+}
 
 function buildDelta(db: PreviewDatabase): PersistedPreviewDelta {
   const stockByProductId: Record<string, { stock_quantity: number; min_stock_level: number }> = {};
@@ -218,35 +228,51 @@ function hydrateFromDelta(delta: PersistedPreviewDelta): PreviewDatabase {
 }
 
 export function loadPreviewDb(): PreviewDatabase {
-  if (cachedDb) return cachedDb;
   try {
     // Clean up legacy heavy 4MB keys so browser storage remains fast
     localStorage.removeItem('autoparts_hub_preview_db_v4');
     localStorage.removeItem('autoparts_hub_preview_db_v5');
     const raw = localStorage.getItem(STORAGE_KEY);
+    if (cachedDb && raw === lastRawSnapshot) {
+      return cachedDb;
+    }
+    lastRawSnapshot = raw;
     if (!raw) {
-      cachedDb = createInitialDb();
+      cachedDb = cachedDb || createInitialDb();
       return cachedDb;
     }
     const delta = JSON.parse(raw) as PersistedPreviewDelta;
     cachedDb = hydrateFromDelta(delta);
     return cachedDb;
   } catch {
-    cachedDb = createInitialDb();
+    cachedDb = cachedDb || createInitialDb();
     return cachedDb;
   }
 }
 
-export function savePreviewDb(db: PreviewDatabase): void {
+function flushPreviewDb(db: PreviewDatabase): void {
+  try {
+    const delta = buildDelta(db);
+    const raw = JSON.stringify(delta);
+    localStorage.setItem(STORAGE_KEY, raw);
+    lastRawSnapshot = raw;
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function savePreviewDb(db: PreviewDatabase, immediate = false): void {
   cachedDb = db;
-  if (persistTimer) clearTimeout(persistTimer);
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (immediate) {
+    flushPreviewDb(db);
+    return;
+  }
   persistTimer = setTimeout(() => {
-    try {
-      const delta = buildDelta(db);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(delta));
-    } catch {
-      // Ignore storage quota errors
-    }
+    flushPreviewDb(db);
   }, 50);
 }
 
@@ -404,7 +430,7 @@ export function placeOrderLocal(
   };
 
   db.orders.unshift(order);
-  savePreviewDb(db);
+  savePreviewDb(db, true);
   return order;
 }
 
@@ -437,7 +463,7 @@ export function adjustInventoryLocal(
     notes,
     created_at: now,
   });
-  savePreviewDb(db);
+  savePreviewDb(db, true);
 }
 
 export function updateOrderStatusLocal(
@@ -483,7 +509,7 @@ export function updateOrderStatusLocal(
     note: note || 'Updated by administrator',
     created_at: now,
   });
-  savePreviewDb(db);
+  savePreviewDb(db, true);
   return order;
 }
 
@@ -507,6 +533,6 @@ export function updateShipmentLocal(
   const updated: Shipment = { ...existing, ...shipmentInput };
   order.shipment = updated;
   order.updated_at = new Date().toISOString();
-  savePreviewDb(db);
+  savePreviewDb(db, true);
   return updated;
 }

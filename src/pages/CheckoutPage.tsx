@@ -279,8 +279,8 @@ export function CheckoutPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold text-slate-900">{product.name}</div>
-                    <div className="text-slate-500">
-                      SKU: {product.internal_sku} • Qty: {quantity}
+                    <div className="font-mono text-slate-500">
+                      Part No: {product.oem_number || '—'} • Qty: {quantity}
                     </div>
                   </div>
                 </div>

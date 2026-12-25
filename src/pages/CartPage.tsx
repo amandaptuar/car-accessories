@@ -86,8 +86,8 @@ export function CartPage() {
                       <Link to={`/products/${product.slug}`} className="text-sm font-semibold text-slate-900 hover:text-blue-700">
                         {product.name}
                       </Link>
-                      <div className="mt-1 text-xs text-slate-500">
-                        SKU: {product.internal_sku} {product.oem_number ? `• OEM: ${product.oem_number}` : ''}
+                      <div className="mt-1 font-mono text-xs text-slate-500">
+                        Part Number: {product.oem_number || '—'}
                       </div>
                       <div className="mt-1 text-sm font-bold text-slate-900">{formatINR(unit)}</div>
                     </div>
