@@ -16,8 +16,11 @@ export default defineConfig({
             if (id.includes('@supabase')) return 'vendor-supabase';
             if (id.includes('zod') || id.includes('react-hook-form')) return 'vendor-forms';
           }
-          if (id.includes('src/data/demoPartsCatalog') || id.includes('src/data/partsCatalogGroup')) {
+          if (id.includes('src/data/sheetCatalogRaw') || id.includes('src/data/seedCatalog')) {
             return 'catalog-data';
+          }
+          if (id.includes('src/data/lightCatalog')) {
+            return 'catalog-light';
           }
         },
       },

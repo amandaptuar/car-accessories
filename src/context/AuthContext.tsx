@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { dataService } from '../services/dataService';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 import type { UserProfile } from '../types/database';
 
 interface AuthContextValue {
@@ -35,12 +35,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshUser();
-    if (isSupabaseConfigured && supabase) {
-      const { data } = supabase.auth.onAuthStateChange(() => {
+    if (!isSupabaseConfigured) return;
+    let unsub: (() => void) | undefined;
+    getSupabase().then((sb) => {
+      if (!sb) return;
+      const { data } = sb.auth.onAuthStateChange(() => {
         refreshUser();
       });
-      return () => data.subscription.unsubscribe();
-    }
+      unsub = () => data.subscription.unsubscribe();
+    });
+    return () => {
+      unsub?.();
+    };
   }, [refreshUser]);
 
   const signIn = async (email: string, password: string) => {

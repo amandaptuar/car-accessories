@@ -8,9 +8,10 @@ interface CarCardProps {
   car: Car;
   fuelTypes?: string[];
   activeFuel?: string;
+  eager?: boolean;
 }
 
-export const CarCard = React.memo(function CarCard({ car, fuelTypes = [], activeFuel }: CarCardProps) {
+export const CarCard = React.memo(function CarCard({ car, fuelTypes = [], activeFuel, eager = false }: CarCardProps) {
   const yearRange = `${car.year_start}–${car.year_end ?? 'Present'}`;
   const targetUrl =
     activeFuel && activeFuel !== 'All'
@@ -24,6 +25,7 @@ export const CarCard = React.memo(function CarCard({ car, fuelTypes = [], active
     >
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
         <LazyImage
+          eager={eager}
           src={car.image_url}
           alt={`Maruti Suzuki ${car.name}`}
           fallbackSrc="/images/parts/headlight-assembly.jpg"
@@ -42,7 +44,7 @@ export const CarCard = React.memo(function CarCard({ car, fuelTypes = [], active
       <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-4">
         <div>
           <h3 className="text-xs font-bold text-slate-900 transition-colors group-hover:text-blue-700 sm:text-base">
-            Maruti {car.name}
+            {car.name}
           </h3>
           <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{yearRange}</p>
 

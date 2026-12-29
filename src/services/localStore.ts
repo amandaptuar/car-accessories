@@ -1,15 +1,12 @@
 import {
   SEED_CARS,
   SEED_CATEGORIES,
-  SEED_CONFIGURATIONS,
   SEED_COUPONS,
   SEED_GENERATIONS,
-  SEED_PRODUCTS,
   SEED_SETTINGS,
   SEED_SHIPPING_RULES,
   SEED_SUBCATEGORIES,
-  SEED_VARIANTS,
-} from '../data/seedCatalog.ts';
+} from '../data/lightCatalog.ts';
 import { calculateCartTotals, findShippingRuleForPin } from '../lib/pricing.ts';
 import type {
   Address,
@@ -33,7 +30,7 @@ import type {
   WebsiteSettings,
 } from '../types/database';
 
-const STORAGE_KEY = 'autoparts_hub_preview_state_v7';
+const STORAGE_KEY = 'autoparts_hub_preview_state_v13';
 
 export interface PreviewDatabase {
   users: (UserProfile & { passwordHash?: string })[];
@@ -58,17 +55,43 @@ export interface PreviewDatabase {
   settings: WebsiteSettings;
 }
 
-function createInitialDb(): PreviewDatabase {
+interface HeavyCatalogModule {
+  SEED_PRODUCTS: Product[];
+  SEED_VARIANTS: CarVariant[];
+  SEED_CONFIGURATIONS: VehicleConfiguration[];
+  SEED_PRODUCT_BY_ID: Map<string, Product>;
+}
+
+let heavyModCache: HeavyCatalogModule | null = null;
+let heavyModPromise: Promise<HeavyCatalogModule> | null = null;
+
+async function getHeavyCatalog(): Promise<HeavyCatalogModule> {
+  if (heavyModCache) return heavyModCache;
+  if (!heavyModPromise) {
+    heavyModPromise = import('../data/seedCatalog.ts').then((m) => {
+      heavyModCache = {
+        SEED_PRODUCTS: m.SEED_PRODUCTS,
+        SEED_VARIANTS: m.SEED_VARIANTS,
+        SEED_CONFIGURATIONS: m.SEED_CONFIGURATIONS,
+        SEED_PRODUCT_BY_ID: new Map(m.SEED_PRODUCTS.map((p) => [p.id, p])),
+      };
+      return heavyModCache;
+    });
+  }
+  return heavyModPromise;
+}
+
+function createInitialDb(heavy: HeavyCatalogModule): PreviewDatabase {
   return {
     users: [],
     currentUserId: null,
     cars: SEED_CARS,
     generations: SEED_GENERATIONS,
-    variants: SEED_VARIANTS,
-    configurations: SEED_CONFIGURATIONS,
+    variants: heavy.SEED_VARIANTS,
+    configurations: heavy.SEED_CONFIGURATIONS,
     categories: SEED_CATEGORIES,
     subcategories: SEED_SUBCATEGORIES,
-    products: SEED_PRODUCTS,
+    products: heavy.SEED_PRODUCTS,
     inventoryTransactions: [],
     wishlists: {},
     addresses: [],
@@ -108,8 +131,6 @@ interface PersistedPreviewDelta {
   settings: WebsiteSettings;
 }
 
-const SEED_PRODUCT_BY_ID = new Map(SEED_PRODUCTS.map((p) => [p.id, p]));
-
 let cachedDb: PreviewDatabase | null = null;
 let lastRawSnapshot: string | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -127,10 +148,12 @@ function buildDelta(db: PreviewDatabase): PersistedPreviewDelta {
   const stockByProductId: Record<string, { stock_quantity: number; min_stock_level: number }> = {};
   const customProducts: Product[] = [];
   const currentIds = new Set<string>();
+  const seedProducts = heavyModCache?.SEED_PRODUCTS || [];
+  const seedMap = heavyModCache?.SEED_PRODUCT_BY_ID || new Map<string, Product>();
 
   for (const p of db.products) {
     currentIds.add(p.id);
-    const seed = SEED_PRODUCT_BY_ID.get(p.id);
+    const seed = seedMap.get(p.id);
     if (!seed) {
       customProducts.push(p);
     } else if (
@@ -144,7 +167,7 @@ function buildDelta(db: PreviewDatabase): PersistedPreviewDelta {
     }
   }
 
-  const deletedProductIds = SEED_PRODUCTS.filter((sp) => !currentIds.has(sp.id)).map((sp) => sp.id);
+  const deletedProductIds = seedProducts.filter((sp) => !currentIds.has(sp.id)).map((sp) => sp.id);
 
   return {
     users: db.users,
@@ -154,8 +177,8 @@ function buildDelta(db: PreviewDatabase): PersistedPreviewDelta {
     deletedProductIds,
     cars: db.cars !== SEED_CARS ? db.cars : undefined,
     generations: db.generations !== SEED_GENERATIONS ? db.generations : undefined,
-    variants: db.variants !== SEED_VARIANTS ? db.variants : undefined,
-    configurations: db.configurations !== SEED_CONFIGURATIONS ? db.configurations : undefined,
+    variants: heavyModCache && db.variants !== heavyModCache.SEED_VARIANTS ? db.variants : undefined,
+    configurations: heavyModCache && db.configurations !== heavyModCache.SEED_CONFIGURATIONS ? db.configurations : undefined,
     categories: db.categories !== SEED_CATEGORIES ? db.categories : undefined,
     subcategories: db.subcategories !== SEED_SUBCATEGORIES ? db.subcategories : undefined,
     inventoryTransactions: db.inventoryTransactions,
@@ -172,13 +195,13 @@ function buildDelta(db: PreviewDatabase): PersistedPreviewDelta {
   };
 }
 
-function hydrateFromDelta(delta: PersistedPreviewDelta): PreviewDatabase {
+function hydrateFromDelta(delta: PersistedPreviewDelta, heavy: HeavyCatalogModule): PreviewDatabase {
   const deletedSet = new Set(delta.deletedProductIds || []);
   const stockOverrides = delta.stockByProductId || {};
   const customMap = new Map((delta.customProducts || []).map((p) => [p.id, p]));
 
   const products: Product[] = [];
-  for (const sp of SEED_PRODUCTS) {
+  for (const sp of heavy.SEED_PRODUCTS) {
     if (deletedSet.has(sp.id)) continue;
     if (customMap.has(sp.id)) {
       products.push(customMap.get(sp.id)!);
@@ -208,8 +231,8 @@ function hydrateFromDelta(delta: PersistedPreviewDelta): PreviewDatabase {
     currentUserId: delta.currentUserId || null,
     cars: delta.cars || SEED_CARS,
     generations: delta.generations || SEED_GENERATIONS,
-    variants: delta.variants || SEED_VARIANTS,
-    configurations: delta.configurations || SEED_CONFIGURATIONS,
+    variants: delta.variants || heavy.SEED_VARIANTS,
+    configurations: delta.configurations || heavy.SEED_CONFIGURATIONS,
     categories: delta.categories || SEED_CATEGORIES,
     subcategories: delta.subcategories || SEED_SUBCATEGORIES,
     products,
@@ -227,25 +250,69 @@ function hydrateFromDelta(delta: PersistedPreviewDelta): PreviewDatabase {
   };
 }
 
-export function loadPreviewDb(): PreviewDatabase {
+// Fast light readers that avoid downloading heavy parts catalog on Homepage
+function readDeltaSync(): Partial<PersistedPreviewDelta> | null {
   try {
-    // Clean up legacy heavy 4MB keys so browser storage remains fast
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<PersistedPreviewDelta>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadCarsLight(): Car[] {
+  if (cachedDb) return cachedDb.cars;
+  return readDeltaSync()?.cars || SEED_CARS;
+}
+
+export function loadCategoriesLight(): { categories: Category[]; subcategories: Subcategory[] } {
+  if (cachedDb) return { categories: cachedDb.categories, subcategories: cachedDb.subcategories };
+  const delta = readDeltaSync();
+  return {
+    categories: delta?.categories || SEED_CATEGORIES,
+    subcategories: delta?.subcategories || SEED_SUBCATEGORIES,
+  };
+}
+
+export function loadSettingsLight(): WebsiteSettings {
+  if (cachedDb) return cachedDb.settings;
+  return readDeltaSync()?.settings || SEED_SETTINGS;
+}
+
+export function loadCurrentUserLight(): UserProfile | null {
+  if (cachedDb) {
+    if (!cachedDb.currentUserId) return null;
+    return cachedDb.users.find((u) => u.id === cachedDb!.currentUserId) || null;
+  }
+  const delta = readDeltaSync();
+  if (!delta?.currentUserId || !delta.users) return null;
+  return delta.users.find((u) => u.id === delta.currentUserId) || null;
+}
+
+export async function loadPreviewDb(): Promise<PreviewDatabase> {
+  const heavy = await getHeavyCatalog();
+  try {
     localStorage.removeItem('autoparts_hub_preview_db_v4');
     localStorage.removeItem('autoparts_hub_preview_db_v5');
+    localStorage.removeItem('autoparts_hub_preview_state_v7');
+    localStorage.removeItem('autoparts_hub_preview_state_v8');
+    localStorage.removeItem('autoparts_hub_preview_state_v9');
+    localStorage.removeItem('autoparts_hub_preview_state_v10');
+    localStorage.removeItem('autoparts_hub_preview_state_v11');
     const raw = localStorage.getItem(STORAGE_KEY);
     if (cachedDb && raw === lastRawSnapshot) {
       return cachedDb;
     }
     lastRawSnapshot = raw;
     if (!raw) {
-      cachedDb = cachedDb || createInitialDb();
+      cachedDb = cachedDb || createInitialDb(heavy);
       return cachedDb;
     }
     const delta = JSON.parse(raw) as PersistedPreviewDelta;
-    cachedDb = hydrateFromDelta(delta);
+    cachedDb = hydrateFromDelta(delta, heavy);
     return cachedDb;
   } catch {
-    cachedDb = cachedDb || createInitialDb();
+    cachedDb = cachedDb || createInitialDb(heavy);
     return cachedDb;
   }
 }

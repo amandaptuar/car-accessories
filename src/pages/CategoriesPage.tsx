@@ -4,19 +4,21 @@ import { ArrowRight } from 'lucide-react';
 import { dataService } from '../services/dataService';
 import { SeoHead } from '../components/SeoHead';
 import { CategoryGridSkeleton } from '../components/Skeletons';
-import type { Category, Product, Subcategory } from '../types/database';
+import { LazyImage } from '../components/LazyImage';
+import type { Category, Product } from '../types/database';
+
+const CAT_BATCH = 12;
 
 export function CategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
-  const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [visibleLimit, setVisibleLimit] = useState(CAT_BATCH);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([dataService.getCategories(), dataService.getProducts()])
       .then(([catRes, prodRes]) => {
         setCategories(catRes.categories);
-        setSubcategories(catRes.subcategories);
         setProducts(prodRes);
       })
       .finally(() => setLoading(false));
@@ -25,8 +27,8 @@ export function CategoriesPage() {
   return (
     <div className="mx-auto max-w-7xl px-3 py-8 sm:px-6">
       <SeoHead
-        title="Car Spare Parts Categories — AutoParts Hub"
-        description="Browse Maruti Suzuki spare parts across all 14 categories."
+        title="Spare Part Categories — AutoParts Hub"
+        description={`Browse Maruti Suzuki spare parts across all ${categories.length} Part Type categories.`}
         canonicalPath="/categories"
       />
 
@@ -34,10 +36,12 @@ export function CategoriesPage() {
         <div>
           <div className="flex items-center gap-2">
             <span className="h-6 w-1 rounded-full bg-blue-700" />
-            <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">Spare Part Categories</h1>
+            <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
+              Spare Part Categories ({categories.length})
+            </h1>
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            Explore all {categories.length} automotive spare part divisions and subcategories.
+            Browse all {categories.length} exact part types from our catalog.
           </p>
         </div>
         <Link
@@ -53,29 +57,30 @@ export function CategoriesPage() {
           <CategoryGridSkeleton count={8} />
         </div>
       ) : (
-        <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
-          {categories.map((cat) => {
-            const subs = subcategories.filter((s) => s.category_id === cat.id);
-            const count = products.filter((p) => p.category_id === cat.id).length;
-            return (
-              <div key={cat.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-600">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-white p-1.5">
-                      <img
+        <>
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {categories.slice(0, visibleLimit).map((cat) => {
+              const count = products.filter((p) => p.category_id === cat.id).length;
+              return (
+                <div
+                  key={cat.id}
+                  className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-600"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-white p-1.5">
+                      <LazyImage
                         src={cat.image_url || '/images/parts/oil-filter.jpg'}
                         alt={cat.name}
                         className="h-full w-full object-contain"
                       />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-slate-900">{cat.name}</h2>
-                        <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                    <div className="min-w-0">
+                      <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">{cat.name}</h2>
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
                           {count} Parts
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-slate-600">{cat.description}</p>
                     </div>
                   </div>
                   <Link
@@ -85,26 +90,21 @@ export function CategoriesPage() {
                     View <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
-
-                {subs.length > 0 && (
-                  <div className="mt-4 border-t border-slate-100 pt-4">
-                    <div className="flex flex-wrap gap-1.5">
-                      {subs.map((sub) => (
-                        <Link
-                          key={sub.id}
-                          to={`/categories/${cat.slug}?sub=${sub.slug}`}
-                          className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 transition hover:border-blue-600 hover:text-blue-700"
-                        >
-                          {sub.name}
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+          {visibleLimit < categories.length && (
+            <div className="mt-7 text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + CAT_BATCH)}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-lg bg-blue-700 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 active:scale-95"
+              >
+                Load More Categories ({categories.length - visibleLimit} remaining)
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

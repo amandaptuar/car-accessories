@@ -19,6 +19,9 @@ export const ProductCard = React.memo(function ProductCard({ product, carName }:
     product.images.find((i) => i.is_primary)?.image_url ||
     product.images[0]?.image_url ||
     '/images/parts/oil-filter.jpg';
+  const fallbackImage =
+    product.images.find((i) => !i.is_primary)?.image_url ||
+    '/images/parts/oil-filter.jpg';
   const effectivePrice = getEffectivePrice(product.selling_price, product.discount_percent);
   const formattedMrp = formatMarutiMRP(effectivePrice);
   const stock = product.inventory.stock_quantity;
@@ -38,6 +41,7 @@ export const ProductCard = React.memo(function ProductCard({ product, carName }:
         <Link to={`/products/${product.slug}`} className="flex h-full w-full items-center justify-center">
           <LazyImage
             src={primaryImage}
+            fallbackSrc={fallbackImage}
             alt={carName ? `${product.name} for Maruti ${carName}` : product.name}
             className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
           />

@@ -2,20 +2,14 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { LazyImage } from './LazyImage';
 import {
-  Armchair,
   ArrowRight,
   Car,
-  CircleDot,
   Cog,
   Disc,
   Fuel,
   GitBranch,
   LayoutGrid,
-  Layers,
-  Navigation,
-  Package,
   Sliders,
-  Snowflake,
   Sparkles,
   Wind,
   Wrench,
@@ -31,46 +25,63 @@ interface CategoryCardProps {
   isAllCard?: boolean;
 }
 
-function getCategoryIcon(slug: string, isAllCard?: boolean) {
-  if (isAllCard || slug === 'all') return <LayoutGrid className="h-5 w-5 text-blue-700" />;
-  switch (slug) {
-    case 'air-conditioning':
-    case 'ac-heater':
-      return <Snowflake className="h-5 w-5 text-blue-700" />;
-    case 'body':
+function getCategoryIcon(iconName: string, isAllCard?: boolean) {
+  if (isAllCard || iconName === 'LayoutGrid') return <LayoutGrid className="h-5 w-5 text-blue-700" />;
+  switch (iconName) {
+    case 'Car':
       return <Car className="h-5 w-5 text-blue-700" />;
-    case 'car-care':
-      return <Sparkles className="h-5 w-5 text-blue-700" />;
-    case 'do-it-yourself':
-      return <Wrench className="h-5 w-5 text-blue-700" />;
-    case 'electrical':
-    case 'electric-components':
-      return <Zap className="h-5 w-5 text-blue-700" />;
-    case 'engine':
-      return <Cog className="h-5 w-5 text-blue-700" />;
-    case 'service-combo-packs':
-      return <Package className="h-5 w-5 text-blue-700" />;
-    case 'suspension-braking':
-    case 'brakes':
+    case 'Disc':
       return <Disc className="h-5 w-5 text-blue-700" />;
-    case 'transmission':
-      return <GitBranch className="h-5 w-5 text-blue-700" />;
-    case 'exhaust-system':
+    case 'Zap':
+      return <Zap className="h-5 w-5 text-blue-700" />;
+    case 'Cog':
+      return <Cog className="h-5 w-5 text-blue-700" />;
+    case 'Wind':
       return <Wind className="h-5 w-5 text-blue-700" />;
-    case 'fuel-supply':
+    case 'Fuel':
       return <Fuel className="h-5 w-5 text-blue-700" />;
-    case 'interior':
-      return <Armchair className="h-5 w-5 text-blue-700" />;
-    case 'steering':
-      return <Navigation className="h-5 w-5 text-blue-700" />;
-    case 'suspensions':
+    case 'Sliders':
       return <Sliders className="h-5 w-5 text-blue-700" />;
-    case 'trims':
-      return <Layers className="h-5 w-5 text-blue-700" />;
-    case 'wheel-drive':
-      return <CircleDot className="h-5 w-5 text-blue-700" />;
+    case 'GitBranch':
+      return <GitBranch className="h-5 w-5 text-blue-700" />;
+    case 'Sparkles':
+      return <Sparkles className="h-5 w-5 text-blue-700" />;
     default:
       return <Wrench className="h-5 w-5 text-blue-700" />;
+  }
+}
+
+function getCategoryFallbackImg(slug: string): string {
+  switch (slug) {
+    case 'abs-actuator':
+      return '/images/parts/msgp/media_1e66c3d124744392957624eb0fd416208067d1555.jpg';
+    case 'brake-booster-assembly':
+      return '/images/parts/brake-booster.jpg';
+    case 'brake-master-cylinder':
+      return '/images/parts/msgp/media_1b014d785be36a9e242a3e39fc91bf5ac916c0599.jpg';
+    case 'air-bag':
+      return '/images/parts/airbag.jpg';
+    case 'fuel-filter':
+    case 'fuel-filter-assembly':
+      return '/images/parts/fuel-filter.jpg';
+    case 'spark-plug':
+    case 'glow-plug':
+      return '/images/parts/spark-plug.jpg';
+    case 'water-pump-belt':
+      return '/images/parts/timing-belt.jpg';
+    case 'clutch-cable':
+    case 'gear-cable':
+      return '/images/parts/msgp/media_141face7205225b501a1c7ee0e3119c89c8b74459.jpg';
+    case 'hand-brake-cable':
+      return '/images/parts/msgp/media_1dbca37e5a979827cf0624b40f360f854975228e7.jpg';
+    case 'hand-brake-lever':
+      return '/images/parts/msgp/media_1d0dfa00dc23acf278b487f8566859b7804726803.jpg';
+    case 'front-suspension-arms':
+      return '/images/parts/msgp/media_1db860d9f4f852bee06ee3eff0d3c73871988b024.jpg';
+    case 'repair-kits-others':
+      return '/images/parts/engine-oil-care.jpg';
+    default:
+      return '/images/parts/oil-filter.jpg';
   }
 }
 
@@ -89,12 +100,13 @@ export function CategoryCard({ category, to, partCount, subHighlights, isAllCard
       <div>
         <div className="flex items-start justify-between gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50">
-            {getCategoryIcon(category.slug, isAllCard)}
+            {getCategoryIcon(category.icon_name, isAllCard)}
           </div>
           {!isAllCard ? (
             <div className="h-14 w-16 overflow-hidden rounded-lg border border-slate-100 bg-white p-1">
               <LazyImage
-                src={category.image_url || '/images/parts/oil-filter.jpg'}
+                src={category.image_url || getCategoryFallbackImg(category.slug)}
+                fallbackSrc={getCategoryFallbackImg(category.slug)}
                 alt={category.name}
                 className="h-full w-full object-contain transition duration-300 group-hover:scale-105"
               />

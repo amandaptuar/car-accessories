@@ -29,11 +29,12 @@ export function CarDetailsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [selectedGenId, setSelectedGenId] = useState('');
-  const [selectedYear, setSelectedYear] = useState<string>('');
+  const [selectedYear, setSelectedYear] = useState<string>(searchParams.get('year') || '');
+  const [selectedVariant, setSelectedVariant] = useState<string>(searchParams.get('variant') || '');
   const [selectedFuel, setSelectedFuel] = useState(searchParams.get('fuel') || '');
   const [activeCatFilter, setActiveCatFilter] = useState<string>('all');
-  const [visibleLimit, setVisibleLimit] = useState(24);
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(8);
 
   useEffect(() => {
     if (!carSlug) return;
@@ -53,10 +54,12 @@ export function CarDetailsPage() {
         setConfigurations(details.configurations);
         setCategories(catRes.categories);
         setSubcategories(catRes.subcategories);
-        setSelectedGenId(details.generations[0]?.id || '');
-        setSelectedYear('');
+        setSelectedYear(searchParams.get('year') || '');
+        setSelectedVariant(searchParams.get('variant') || '');
         setSelectedFuel(searchParams.get('fuel') || '');
         setActiveCatFilter('all');
+        setShowAllCategories(false);
+        setVisibleLimit(8);
         setLoading(false);
       })
       .catch(() => {
@@ -74,7 +77,7 @@ export function CarDetailsPage() {
       .getProducts({
         vehicle: {
           carId: car.id,
-          generationId: selectedGenId || undefined,
+          variantName: selectedVariant || undefined,
           modelYear: selectedYear ? Number(selectedYear) : undefined,
           fuelType: selectedFuel || undefined,
         },
@@ -85,36 +88,38 @@ export function CarDetailsPage() {
     return () => {
       active = false;
     };
-  }, [car, selectedGenId, selectedYear, selectedFuel]);
+  }, [car, selectedVariant, selectedYear, selectedFuel]);
 
   const availableYears = useMemo(() => {
-    const gen = generations.find((g) => g.id === selectedGenId);
-    const from = gen?.year_from ?? car?.year_start ?? 2010;
-    const to = gen?.year_to ?? car?.year_end ?? new Date().getFullYear();
+    const from = car?.year_start ?? 2006;
+    const to = car?.year_end ?? new Date().getFullYear();
     const years: number[] = [];
     for (let y = to; y >= from; y--) years.push(y);
     return years;
-  }, [generations, selectedGenId, car]);
+  }, [car]);
 
   const availableFuels = useMemo(() => {
     const set = new Set<string>();
-    variants
-      .filter((v) => !selectedGenId || !v.generation_id || v.generation_id === selectedGenId)
-      .forEach((v) => set.add(v.fuel_type));
-    configurations
-      .filter((c) => !selectedGenId || c.generation_id === selectedGenId)
-      .forEach((c) => set.add(c.fuel_type));
+    variants.forEach((v) => set.add(v.fuel_type));
+    configurations.forEach((c) => set.add(c.fuel_type));
     return Array.from(set);
-  }, [variants, configurations, selectedGenId]);
+  }, [variants, configurations]);
+
+  const filteredVariantNames = useMemo(() => {
+    const filtered = selectedFuel
+      ? variants.filter((v) => v.fuel_type.toLowerCase() === selectedFuel.toLowerCase())
+      : variants;
+    return Array.from(new Set(filtered.map((v) => v.name))).sort();
+  }, [variants, selectedFuel]);
 
   const configQueryString = useMemo(() => {
     const params = new URLSearchParams();
-    if (selectedGenId) params.set('gen', selectedGenId);
     if (selectedYear) params.set('year', selectedYear);
+    if (selectedVariant) params.set('variant', selectedVariant);
     if (selectedFuel) params.set('fuel', selectedFuel);
     const str = params.toString();
     return str ? `?${str}` : '';
-  }, [selectedGenId, selectedYear, selectedFuel]);
+  }, [selectedYear, selectedVariant, selectedFuel]);
 
   const categoryCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -211,8 +216,8 @@ export function CarDetailsPage() {
 
             <div className="mt-4 grid grid-cols-3 gap-2.5 sm:gap-3">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="text-[11px] font-semibold uppercase text-slate-500">Generations</div>
-                <div className="mt-1 text-sm font-semibold text-slate-900">{generations.length}</div>
+                <div className="text-[11px] font-semibold uppercase text-slate-500">Variants</div>
+                <div className="mt-1 text-sm font-semibold text-slate-900">{filteredVariantNames.length}</div>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <div className="text-[11px] font-semibold uppercase text-slate-500">Fuel Variants</div>
@@ -238,7 +243,10 @@ export function CarDetailsPage() {
             </span>
             <button
               type="button"
-              onClick={() => setSelectedFuel('')}
+              onClick={() => {
+                setSelectedFuel('');
+                setSelectedVariant('');
+              }}
               className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                 selectedFuel === ''
                   ? 'border-blue-700 bg-blue-700 text-white'
@@ -251,7 +259,10 @@ export function CarDetailsPage() {
               <button
                 key={fuel}
                 type="button"
-                onClick={() => setSelectedFuel(fuel)}
+                onClick={() => {
+                  setSelectedFuel(fuel);
+                  setSelectedVariant('');
+                }}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                   selectedFuel === fuel
                     ? 'border-blue-700 bg-blue-700 text-white'
@@ -264,19 +275,16 @@ export function CarDetailsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {generations.length > 1 && (
+            {filteredVariantNames.length > 0 && (
               <select
-                value={selectedGenId}
-                onChange={(e) => {
-                  setSelectedGenId(e.target.value);
-                  setSelectedYear('');
-                }}
-                aria-label="Select Generation"
-                className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                value={selectedVariant}
+                onChange={(e) => setSelectedVariant(e.target.value)}
+                aria-label="Select Vehicle Variant"
+                className="h-9 max-w-[240px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
               >
-                <option value="">All Generations</option>
-                {generations.map((g) => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
+                <option value="">All Variants ({filteredVariantNames.length})</option>
+                {filteredVariantNames.map((vName) => (
+                  <option key={vName} value={vName}>{vName}</option>
                 ))}
               </select>
             )}
@@ -293,11 +301,11 @@ export function CarDetailsPage() {
               ))}
             </select>
 
-            {(selectedFuel || selectedYear || (generations.length > 1 && selectedGenId)) && (
+            {(selectedFuel || selectedYear || selectedVariant) && (
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedGenId('');
+                  setSelectedVariant('');
                   setSelectedYear('');
                   setSelectedFuel('');
                 }}
@@ -309,49 +317,69 @@ export function CarDetailsPage() {
           </div>
         </div>
 
-        {selectedFuel && (
+        {(selectedFuel || selectedVariant || selectedYear) && (
           <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-            Showing verified parts for <strong>Maruti {car.name} ({selectedFuel})</strong> — {products.length} parts ready.
+            Showing verified parts for <strong>Maruti {car.name}</strong>
+            {selectedYear ? ` • ${selectedYear}` : ''}
+            {selectedVariant ? ` • ${selectedVariant}` : ''}
+            {selectedFuel ? ` • ${selectedFuel}` : ''} — {products.length} parts ready.
           </div>
         )}
       </section>
 
-      {/* 14 Primary Categories + All Categories for this Car */}
-      <section className="mt-8">
-        <div className="flex items-center gap-2">
-          <span className="h-5 w-1 rounded-full bg-blue-700" />
-          <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
-            Browse Maruti {car.name} Spare Part Categories
-          </h2>
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-          <CategoryCard
-            isAllCard
-            category={{
-              id: 'cat-all',
-              name: 'All Categories',
-              slug: 'all',
-              description: `All compatible spare parts for Maruti Suzuki ${car.name} across every system.`,
-              image_url: null,
-              icon_name: 'LayoutGrid',
-              display_order: 0,
-              is_active: true,
-            }}
-            to={`/cars/${car.slug}/all${configQueryString}`}
-            partCount={products.length}
-            subHighlights={['AC / Heater', 'Brakes', 'Engine', 'Wheel Drive']}
-          />
-          {categories.map((cat) => (
-            <CategoryCard
-              key={cat.id}
-              category={cat}
-              to={`/cars/${car.slug}/${cat.slug}${configQueryString}`}
-              partCount={categoryCounts.get(cat.id) || 0}
-              subHighlights={subcategoriesByCat.get(cat.id) || []}
-            />
-          ))}
-        </div>
-      </section>
+      {/* Exact Sheet Part-Type Categories for this Car */}
+      {(() => {
+        const activeCats = categories.filter((cat) => (categoryCounts.get(cat.id) || 0) > 0);
+        const visibleCats = showAllCategories ? activeCats : activeCats.slice(0, 7);
+        return (
+          <section className="mt-8">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="h-5 w-1 rounded-full bg-blue-700" />
+                <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
+                  Browse {car.name} Spare Part Categories ({activeCats.length})
+                </h2>
+              </div>
+              {activeCats.length > 7 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCategories((v) => !v)}
+                  className="text-xs font-semibold text-blue-700 hover:underline sm:text-sm"
+                >
+                  {showAllCategories ? 'Show Fewer Categories' : `Show All ${activeCats.length} Categories`}
+                </button>
+              )}
+            </div>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+              <CategoryCard
+                isAllCard
+                category={{
+                  id: 'cat-all',
+                  name: 'All Categories',
+                  slug: 'all',
+                  description: `All ${products.length} verified spare parts for ${car.name} across ${activeCats.length} part types.`,
+                  image_url: null,
+                  icon_name: 'LayoutGrid',
+                  display_order: 0,
+                  is_active: true,
+                }}
+                to={`/cars/${car.slug}/all${configQueryString}`}
+                partCount={products.length}
+                subHighlights={activeCats.slice(0, 3).map((c) => c.name)}
+              />
+              {visibleCats.map((cat) => (
+                <CategoryCard
+                  key={cat.id}
+                  category={cat}
+                  to={`/cars/${car.slug}/${cat.slug}${configQueryString}`}
+                  partCount={categoryCounts.get(cat.id) || 0}
+                  subHighlights={subcategoriesByCat.get(cat.id) || []}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Compatible Products Grid with Quick Category Tabs */}
       <section className="mt-10">
@@ -366,7 +394,10 @@ export function CarDetailsPage() {
           <div className="flex gap-1.5 overflow-x-auto pb-1">
             <button
               type="button"
-              onClick={() => setActiveCatFilter('all')}
+              onClick={() => {
+                setActiveCatFilter('all');
+                setVisibleLimit(8);
+              }}
               className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
                 activeCatFilter === 'all'
                   ? 'border-blue-700 bg-blue-700 text-white'
@@ -375,20 +406,25 @@ export function CarDetailsPage() {
             >
               All ({products.length})
             </button>
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setActiveCatFilter(cat.id)}
-                className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                  activeCatFilter === cat.id
-                    ? 'border-blue-700 bg-blue-700 text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                }`}
-              >
-                {cat.name} ({categoryCounts.get(cat.id) || 0})
-              </button>
-            ))}
+            {categories
+              .filter((cat) => (categoryCounts.get(cat.id) || 0) > 0)
+              .map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveCatFilter(cat.id);
+                    setVisibleLimit(8);
+                  }}
+                  className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                    activeCatFilter === cat.id
+                      ? 'border-blue-700 bg-blue-700 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  {cat.name} ({categoryCounts.get(cat.id) || 0})
+                </button>
+              ))}
           </div>
         </div>
 
@@ -413,11 +449,11 @@ export function CarDetailsPage() {
               <div className="mt-6 text-center">
                 <button
                   type="button"
-                  onClick={() => setVisibleLimit((n) => n + 24)}
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-slate-300 bg-white px-6 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-700 hover:text-blue-700"
-                >
-                  Load More Parts ({visibleProducts.length - visibleLimit} remaining)
-                </button>
+                onClick={() => setVisibleLimit((n) => n + 12)}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-lg bg-blue-700 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 active:scale-95"
+              >
+                Load More Parts ({visibleProducts.length - visibleLimit} remaining)
+              </button>
               </div>
             )}
           </>

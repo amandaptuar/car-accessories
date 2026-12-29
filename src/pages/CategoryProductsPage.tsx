@@ -6,13 +6,14 @@ import { getEffectivePrice } from '../lib/pricing';
 import { SeoHead } from '../components/SeoHead';
 import { ProductCard } from '../components/ProductCard';
 import { ProductGridSkeleton } from '../components/Skeletons';
-import type { Car, Category, Product, Subcategory } from '../types/database';
+import type { Car, CarVariant, Category, Product, Subcategory } from '../types/database';
 
 export function CategoryProductsPage() {
   const { carSlug, categorySlug } = useParams<{ carSlug?: string; categorySlug: string }>();
   const [searchParams] = useSearchParams();
 
   const [car, setCar] = useState<Car | null>(null);
+  const [carVariants, setCarVariants] = useState<CarVariant[]>([]);
   const [category, setCategory] = useState<Category | null>(null);
   const [allCategories, setAllCategories] = useState<Category[]>([]);
   const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
@@ -23,17 +24,18 @@ export function CategoryProductsPage() {
   const [selectedSubSlug, setSelectedSubSlug] = useState(searchParams.get('sub') || '');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [fuelFilter, setFuelFilter] = useState(searchParams.get('fuel') || '');
+  const [selectedYear, setSelectedYear] = useState(searchParams.get('year') || '');
+  const [selectedVariant, setSelectedVariant] = useState(searchParams.get('variant') || '');
   const [sortBy, setSortBy] = useState<'recommended' | 'price_asc' | 'price_desc' | 'newest'>('recommended');
-  const [visibleLimit, setVisibleLimit] = useState(24);
+  const [visibleLimit, setVisibleLimit] = useState(8);
 
   const isAllCategories = categorySlug === 'all';
   const genParam = searchParams.get('gen') || '';
-  const yearParam = searchParams.get('year') || '';
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    setVisibleLimit(24);
+    setVisibleLimit(8);
     Promise.all([
       carSlug ? dataService.getCarDetailsBySlug(carSlug) : Promise.resolve(null),
       dataService.getCategories(),
@@ -42,6 +44,7 @@ export function CategoryProductsPage() {
         if (!active) return;
         const foundCar = carRes?.car || null;
         setCar(foundCar);
+        setCarVariants(carRes?.variants || []);
         setAllCategories(catRes.categories);
         const foundCat = isAllCategories
           ? {
@@ -70,7 +73,8 @@ export function CategoryProductsPage() {
             ? {
                 carId: foundCar.id,
                 generationId: genParam || undefined,
-                modelYear: yearParam ? Number(yearParam) : undefined,
+                variantName: selectedVariant || undefined,
+                modelYear: selectedYear ? Number(selectedYear) : undefined,
                 fuelType: fuelFilter || undefined,
               }
             : undefined,
@@ -83,7 +87,23 @@ export function CategoryProductsPage() {
     return () => {
       active = false;
     };
-  }, [carSlug, categorySlug, isAllCategories, genParam, yearParam, fuelFilter]);
+  }, [carSlug, categorySlug, isAllCategories, genParam, selectedYear, selectedVariant, fuelFilter]);
+
+  const carYearOptions = useMemo(() => {
+    if (!car) return [];
+    const from = car.year_start;
+    const to = car.year_end ?? new Date().getFullYear();
+    const yrs: number[] = [];
+    for (let y = to; y >= from; y--) yrs.push(y);
+    return yrs;
+  }, [car]);
+
+  const carVariantNames = useMemo(() => {
+    const filtered = fuelFilter
+      ? carVariants.filter((v) => v.fuel_type.toLowerCase() === fuelFilter.toLowerCase())
+      : carVariants;
+    return Array.from(new Set(filtered.map((v) => v.name))).sort();
+  }, [carVariants, fuelFilter]);
 
   const filteredProducts = useMemo(() => {
     let list = [...products];
@@ -131,7 +151,7 @@ export function CategoryProductsPage() {
     ? `Maruti ${car.name} ${category?.name || ''} Spare Parts`
     : `${category?.name || 'Category'} Spare Parts`;
 
-  const hasActiveFilter = Boolean(selectedCatFilter || selectedSubSlug || inStockOnly || fuelFilter);
+  const hasActiveFilter = Boolean(selectedCatFilter || selectedSubSlug || inStockOnly || fuelFilter || selectedYear || selectedVariant);
 
   return (
     <div className="mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8">
@@ -207,6 +227,34 @@ export function CategoryProductsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {car && carVariantNames.length > 0 && (
+            <select
+              value={selectedVariant}
+              onChange={(e) => setSelectedVariant(e.target.value)}
+              aria-label="Filter by vehicle variant"
+              className="h-9 max-w-[210px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+            >
+              <option value="">All Variants ({carVariantNames.length})</option>
+              {carVariantNames.map((v) => (
+                <option key={v} value={v}>{v}</option>
+              ))}
+            </select>
+          )}
+
+          {car && carYearOptions.length > 0 && (
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              aria-label="Filter by model year"
+              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+            >
+              <option value="">All Years</option>
+              {carYearOptions.map((y) => (
+                <option key={y} value={String(y)}>{y}</option>
+              ))}
+            </select>
+          )}
+
           {isAllCategories && allCategories.length > 0 && (
             <select
               value={selectedCatFilter}
@@ -258,6 +306,8 @@ export function CategoryProductsPage() {
                 setSelectedSubSlug('');
                 setInStockOnly(false);
                 setFuelFilter('');
+                setSelectedYear('');
+                setSelectedVariant('');
               }}
               className="h-9 px-2 text-xs font-semibold text-blue-700 hover:underline"
             >
@@ -290,8 +340,8 @@ export function CategoryProductsPage() {
               <div className="mt-6 text-center">
                 <button
                   type="button"
-                  onClick={() => setVisibleLimit((n) => n + 24)}
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-slate-300 bg-white px-6 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-700 hover:text-blue-700"
+                  onClick={() => setVisibleLimit((n) => n + 12)}
+                  className="inline-flex min-h-[42px] items-center justify-center rounded-lg bg-blue-700 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 active:scale-95"
                 >
                   Load More Parts ({filteredProducts.length - visibleLimit} remaining)
                 </button>

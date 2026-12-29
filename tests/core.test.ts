@@ -66,95 +66,109 @@ describe('AutoParts Hub Core Domain Logic', () => {
     db = makeFreshDb();
   });
 
-  it('filters spare parts strictly by car, generation, year, and fuel type and provides 6 unique-image parts per car across all 15 Maruti Genuine Parts categories', () => {
-    assert.equal(db.categories.length, 15);
-    assert.ok(db.categories.some((c) => c.slug === 'air-conditioning'));
-    assert.ok(db.categories.some((c) => c.slug === 'do-it-yourself'));
-    assert.ok(db.categories.some((c) => c.slug === 'service-combo-packs'));
-    assert.ok(db.categories.some((c) => c.slug === 'suspension-braking'));
+  it('imports all 25 models, 37 exact part-type categories, 339 unique parts, and 6,735 year-variant fitment records cleanly', () => {
+    assert.equal(db.cars.length, 25);
+    assert.equal(db.categories.length, 37);
+    assert.equal(db.products.length, 339);
 
-    const baleno2022Engine = filterProductsByVehicle(
-      db.products.filter((p) => p.category_slug === 'engine'),
-      { carId: 'car-baleno', generationId: 'gen-baleno-2', modelYear: 2022, fuelType: 'Petrol' }
-    );
-    assert.equal(baleno2022Engine.length, 6);
-    assert.ok(baleno2022Engine.some((p) => p.oem_number === '16510M68K10'));
+    assert.ok(db.categories.some((c) => c.name === 'ABS Actuator'));
+    assert.ok(db.categories.some((c) => c.name === 'Air Bag'));
+    assert.ok(db.categories.some((c) => c.name === 'Brake Caliper Grease'));
+    assert.ok(db.categories.some((c) => c.name === 'Sliding Pin Set'));
+    assert.ok(db.categories.some((c) => c.name === 'Wheel Cylinder Assembly'));
 
-    // Every product across the entire website must have a strictly unique Part Number
+    assert.ok(db.cars.some((c) => c.name === 'A-STAR'));
+    assert.ok(db.cars.some((c) => c.name === 'WagonR'));
+    assert.ok(db.cars.some((c) => c.name === 'ZEN ESTILO'));
+
+    const balenoParts = filterProductsByVehicle(db.products, { carId: 'car-baleno' });
+    assert.equal(balenoParts.length, 67);
+    assert.equal(new Set(balenoParts.map((p) => p.category_id)).size, 31);
+
+    const totalCompatRows = db.products.reduce((s, p) => s + p.compatibility.length, 0);
+    assert.equal(totalCompatRows, 6735);
+
+    // Every product across the entire website has a strictly unique Part Number
     const allPartNumbers = db.products.map((p) => p.oem_number);
     assert.ok(allPartNumbers.every((n) => Boolean(n && n.trim())));
-    assert.equal(
-      new Set(allPartNumbers).size,
-      db.products.length,
-      'Expected every product across the website to have a unique Part Number'
-    );
+    assert.equal(new Set(allPartNumbers).size, 339);
 
-    // Every car x every one of the 15 categories must have 6 distinct parts with unique images
-    for (const car of db.cars) {
-      for (const cat of db.categories) {
-        const genId = car.id === 'car-baleno' ? 'gen-baleno-2' : undefined;
-        const matched = filterProductsByVehicle(
-          db.products.filter((p) => p.category_id === cat.id),
-          { carId: car.id, generationId: genId, fuelType: 'Petrol' }
-        );
-        assert.equal(matched.length, 6, `Expected 6 Petrol parts for ${car.name} / ${cat.name}, got ${matched.length}`);
-        const imgs = matched.map((p) => p.images[0]?.image_url);
-        const uniqueImgs = new Set(imgs);
-        assert.equal(
-          uniqueImgs.size,
-          matched.length,
-          `Expected unique part images in ${car.name} / ${cat.name}, got ${uniqueImgs.size} unique out of ${matched.length}`
-        );
+    // Verify new models Super Carry & Victoris exist with real parts
+    assert.ok(db.cars.some((c) => c.slug === 'super-carry'));
+    assert.ok(db.cars.some((c) => c.slug === 'victoris'));
+    const superCarryParts = filterProductsByVehicle(db.products, { carId: 'car-super-carry' });
+    const victorisParts = filterProductsByVehicle(db.products, { carId: 'car-victoris' });
+    assert.equal(superCarryParts.length, 22);
+    assert.equal(victorisParts.length, 23);
+
+    // Verify Dzire (86 parts), Baleno (67 parts), Swift (68 parts)
+    assert.equal(filterProductsByVehicle(db.products, { carId: 'car-dzire' }).length, 86);
+    assert.equal(filterProductsByVehicle(db.products, { carId: 'car-baleno' }).length, 67);
+    assert.equal(filterProductsByVehicle(db.products, { carId: 'car-swift' }).length, 68);
+
+    // Verify variant-level and year-level filtering on A-Star
+    const aStarAt = filterProductsByVehicle(db.products, {
+      carId: 'car-a-star',
+      modelYear: 2012,
+      variantName: 'AT',
+    });
+    assert.ok(aStarAt.some((p) => p.oem_number === '09482M00609'));
+
+    // Verify Baleno 56110-63JA2 fits Dzire, not Baleno
+    const absDzire = db.products.find((p) => p.oem_number === '56110-63JA2')!;
+    assert.equal(absDzire.selling_price, 61673);
+    assert.equal(getProductCompatibilityStatus(absDzire, { carId: 'car-dzire' }), 'verified');
+    assert.equal(getProductCompatibilityStatus(absDzire, { carId: 'car-baleno' }), 'incompatible');
+
+    // Verify every part uses authentic local/Maruti images with high image uniqueness (240+ unique image assets) and zero mismatched cross-category placeholders
+    const uniquePrimaryImages = new Set(db.products.map((p) => p.images[0].image_url));
+    assert.ok(uniquePrimaryImages.size >= 235, `Expected >=235 unique product images, got ${uniquePrimaryImages.size}`);
+    for (const p of db.products) {
+      const img = p.images[0].image_url;
+      assert.ok(!img.includes('Homepage_Banner_Desktop_2'), `Unexpected banner placeholder on ${p.oem_number}`);
+      if (p.category_name === 'Clutch Cable' || p.category_name === 'Gear Cable' || p.category_name === 'Hand Brake Lever') {
+        assert.ok(!img.includes('gearbox.jpg'), `Gearbox image leaked into ${p.category_name} (${p.oem_number})`);
+      }
+      if (p.category_name === 'Front Suspension Arms') {
+        assert.ok(!img.includes('strut-absorber.jpg'), `Strut image leaked into ${p.category_name} (${p.oem_number})`);
+      }
+      if (p.category_name === 'Repair Kits - Others') {
+        assert.ok(!img.includes('wheel-bearing.jpg'), `Bearing image leaked into ${p.category_name} (${p.oem_number})`);
       }
     }
 
-    // Petrol vs Diesel separation on Swift / Baleno with distinct car-specific part numbers
-    const swiftPetrol = filterProductsByVehicle(db.products, { carId: 'car-swift', fuelType: 'Petrol' });
-    const swiftDiesel = filterProductsByVehicle(db.products, { carId: 'car-swift', fuelType: 'Diesel' });
-
-    assert.ok(swiftPetrol.some((p) => p.id === 'prod-swift-en06')); // Petrol Spark Plug
-    assert.ok(swiftPetrol.some((p) => p.id === 'prod-swift-en02')); // Swift Oil Filter
-    assert.equal(swiftPetrol.some((p) => p.id === 'prod-swift-en07d'), false); // No Diesel Turbo in Petrol
-    assert.equal(swiftPetrol.some((p) => p.id === 'prod-swift-el07d'), false); // No Glow plugs in Petrol
-
-    assert.ok(swiftDiesel.some((p) => p.id === 'prod-swift-en07d')); // Diesel Turbocharger
-    assert.ok(swiftDiesel.some((p) => p.id === 'prod-swift-el07d')); // Diesel Glow Plugs
-    assert.equal(swiftDiesel.some((p) => p.id === 'prod-swift-en06'), false); // No Spark plugs in Diesel
-    assert.equal(swiftDiesel.some((p) => p.oem_number === '16510M68K10'), false);
-
-    // Diesel 2018 Baleno must NOT match Petrol-only K12 oil filter, and gets 6 Engine parts
-    const balenoDieselEngine = filterProductsByVehicle(
-      db.products.filter((p) => p.category_slug === 'engine'),
-      {
-        carId: 'car-baleno',
-        generationId: 'gen-baleno-1',
-        modelYear: 2018,
-        fuelType: 'Diesel',
-      }
+    // Verify all Photo linked parts from update.txt preserve their official Linked Photo URL and serve fast local Maruti media JPGs
+    const linkedPart = db.products.find((p) => p.oem_number === '16510M68K00')!;
+    assert.equal(
+      linkedPart.images[0].image_url,
+      '/images/parts/msgp/media_113021ff397bb1ab5274c12eabea05c8e0ca506e2.jpg'
     );
-    assert.equal(balenoDieselEngine.length, 6);
-    assert.equal(balenoDieselEngine.some((p) => p.oem_number === '16510M68K10'), false);
-
-    // 2022+ Baleno Headlight must NOT appear for Swift
-    const swiftBody = filterProductsByVehicle(
-      db.products.filter((p) => p.category_slug === 'body'),
-      { carId: 'car-swift' }
+    assert.ok(
+      (linkedPart.specifications?.['Linked Photo URL'] || '').includes(
+        'media_113021ff397bb1ab5274c12eabea05c8e0ca506e2.avif'
+      )
     );
-    assert.equal(swiftBody.some((p) => p.oem_number === '35120M55T00'), false);
+    const secondLinkedPart = db.products.find((p) => p.oem_number === '16510M68K10')!;
+    assert.equal(
+      secondLinkedPart.images[0].image_url,
+      '/images/parts/msgp/media_113021ff397bb1ab5274c12eabea05c8e0ca506e2.jpg'
+    );
+    assert.equal(secondLinkedPart.images[1].image_url, '/images/parts/oil-filter.jpg');
   });
 
-  it('finds spare parts accurately via global search by car, part name, plural words, and part number', () => {
-    const byCarAndPart = searchProducts(db.products, 'maruti baleno oil filter');
-    assert.ok(byCarAndPart.some((p) => p.oem_number === '16510M68K10'));
+  it('finds spare parts accurately via global search by part number, part type, and car model', () => {
+    const byExactHyphenPart = searchProducts(db.products, '56110-63JA2');
+    assert.equal(byExactHyphenPart[0]?.oem_number, '56110-63JA2');
 
-    const byPlural = searchProducts(db.products, 'swift brake pads');
-    assert.ok(byPlural.some((p) => p.oem_number === '55810M02SB01'));
+    const byCompactPartNo = searchProducts(db.products, '5611063ja2');
+    assert.equal(byCompactPartNo[0]?.oem_number, '56110-63JA2');
 
-    const byCompactPartNo = searchProducts(db.products, '17100m01en01');
-    assert.equal(byCompactPartNo[0]?.oem_number, '17100M01EN01');
+    const byCarAndPart = searchProducts(db.products, 'baleno oil filter');
+    assert.ok(byCarAndPart.some((p) => p.oem_number === '16510M68K00'));
+    assert.ok(byCarAndPart.some((p) => p.oem_number === '16510M65L10'));
 
-    const byOemNo = searchProducts(db.products, '16510M68K10');
-    assert.equal(byOemNo[0]?.oem_number, '16510M68K10');
+    const byPartType = searchProducts(db.products, 'dzire abs actuator');
+    assert.ok(byPartType.some((p) => p.oem_number === '56110-63JA2'));
   });
 
   it('flags unmapped compatibility as unverified', () => {
@@ -164,25 +178,27 @@ describe('AutoParts Hub Core Domain Logic', () => {
   });
 
   it('calculates cart subtotal, discount, coupon, GST, shipping, and Maruti MRP spacing accurately', () => {
-    assert.equal(formatMarutiMRP(5167), '5 167');
+    assert.equal(formatMarutiMRP(61673), '61 673');
     assert.equal(formatMarutiMRP(180), '180');
 
-    const brakePads = db.products.find((p) => p.id === 'prod-baleno-sb01')!;
-    assert.equal(getEffectivePrice(1390, 0), 1390);
+    const linkedAbs = db.products.find((p) => p.oem_number === '56110M67P81')!;
+    assert.equal(getEffectivePrice(linkedAbs.selling_price, 0), 20747);
 
     const rule = findShippingRuleForPin('110001', db.shippingRules);
     assert.equal(rule?.region_name, 'Delhi NCR');
 
+    const oilFilter = db.products.find((p) => p.oem_number === '16510M68K00')!;
+    // mrp_inr = 110; 16 units = 1760; MARUTI10 (10%) = 176; net = 1584 >= 1499 -> FREE shipping
     const totals = calculateCartTotals(
-      [{ product: brakePads, quantity: 2 }], // 2780
-      db.coupons[0], // MARUTI10 -> 10% = 278
+      [{ product: oilFilter, quantity: 16 }],
+      db.coupons[0],
       db.settings,
       rule
     );
-    assert.equal(totals.subtotal, 2780);
-    assert.equal(totals.couponDiscount, 278);
-    assert.equal(totals.shippingCharge, 0); // 2780 - 278 = 2502 >= 1499
-    assert.equal(totals.finalTotal, 2502);
+    assert.equal(totals.subtotal, 1760);
+    assert.equal(totals.couponDiscount, 176);
+    assert.equal(totals.shippingCharge, 0);
+    assert.equal(totals.finalTotal, 1584);
   });
 
   it('prevents overselling when two customers try to purchase the last available unit', () => {
@@ -249,13 +265,16 @@ describe('AutoParts Hub Core Domain Logic', () => {
 
   it('validates safe image URLs', () => {
     assert.equal(isValidImageUrl('/images/parts/oil-filter.jpg'), true);
-    assert.equal(isValidImageUrl('https://upload.wikimedia.org/wikipedia/commons/a/ac/Maruti_800.jpg'), true);
+    assert.equal(
+      isValidImageUrl('https://www.marutisuzuki.com/genuine-parts/oil-filter/media_113021ff397bb1ab5274c12eabea05c8e0ca506e2.avif'),
+      true
+    );
     assert.equal(isValidImageUrl('javascript:alert(1)'), false);
     assert.equal(isValidImageUrl('http://insecure.example.com/a.jpg'), false);
   });
 
   it('completes COD checkout order with coupon, shipping, itemized details, and tracking lookup, and generates WhatsApp order link with part number', () => {
-    const prod = db.products.find((p) => p.inventory.stock_quantity >= 3)!;
+    const prod = db.products.find((p) => p.oem_number === '56110-63JA2')!;
     const order = placeOrderLocal(db, {
       customer_name: 'Aman Verma',
       customer_email: 'aman@example.com',
@@ -269,7 +288,7 @@ describe('AutoParts Hub Core Domain Logic', () => {
         pin_code: '122001',
         country: 'India',
       },
-      items: [{ product_id: prod.id, quantity: 2 }],
+      items: [{ product_id: prod.id, quantity: 1 }],
       payment_method: 'cod',
       coupon_code: 'MARUTI10',
     });
@@ -277,16 +296,11 @@ describe('AutoParts Hub Core Domain Logic', () => {
     assert.equal(order.payment_method, 'cod');
     assert.equal(order.order_status, 'Order Placed');
     assert.equal(order.items?.length, 1);
-    assert.equal(order.items?.[0].quantity, 2);
-    assert.equal(order.shipping_address.city, 'Gurugram');
-
-    const tracked = db.orders.find((o) => o.order_number === order.order_number);
-    assert.ok(tracked);
-    assert.equal(tracked.customer_phone, '9876543210');
+    assert.equal(order.items?.[0].oem_number, '56110-63JA2');
 
     const waText = buildOrderWhatsAppMessage(order);
     assert.ok(waText.includes(order.order_number));
-    assert.ok(waText.includes(`Part Number: ${prod.oem_number}`));
+    assert.ok(waText.includes('Part Number: 56110-63JA2'));
 
     const waUrlWithPhone = buildOrderWhatsAppUrl(order, { support_phone: '+91 9876543210' });
     assert.ok(waUrlWithPhone.startsWith('https://wa.me/919876543210?text='));

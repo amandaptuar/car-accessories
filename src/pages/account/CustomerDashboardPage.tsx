@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Heart, LogOut, MapPin, Package, Plus, Trash2, User } from 'lucide-react';
 import { dataService } from '../../services/dataService';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { getSupabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { SeoHead } from '../../components/SeoHead';
@@ -74,6 +74,7 @@ export function CustomerDashboardPage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       setPwdMsg('Password updates require live Supabase Auth.');
       return;

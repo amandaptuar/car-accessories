@@ -20,12 +20,12 @@ export function SearchResultsPage() {
   const [matchedCars, setMatchedCars] = useState<Car[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const [visibleLimit, setVisibleLimit] = useState(24);
+  const [visibleLimit, setVisibleLimit] = useState(8);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    setVisibleLimit(24);
+    setVisibleLimit(8);
     Promise.all([
       dataService.getCars(),
       dataService.getProducts({
@@ -149,8 +149,8 @@ export function SearchResultsPage() {
               <div className="mt-6 text-center">
                 <button
                   type="button"
-                  onClick={() => setVisibleLimit((n) => n + 24)}
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-slate-300 bg-white px-6 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-700 hover:text-blue-700"
+                  onClick={() => setVisibleLimit((n) => n + 12)}
+                  className="inline-flex min-h-[42px] items-center justify-center rounded-lg bg-blue-700 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 active:scale-95"
                 >
                   Load More Parts ({products.length - visibleLimit} remaining)
                 </button>

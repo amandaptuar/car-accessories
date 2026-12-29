@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { dataService } from '../services/dataService';
-import { SEED_SETTINGS } from '../data/seedCatalog';
+import { SEED_SETTINGS } from '../data/lightCatalog';
 import type { Coupon, Product, WebsiteSettings } from '../types/database';
 
 export interface CartEntry {

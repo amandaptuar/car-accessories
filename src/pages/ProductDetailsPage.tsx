@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   CheckCircle2,
   ChevronRight,
+  ExternalLink,
   Heart,
   RotateCcw,
   ShieldCheck,
@@ -41,6 +42,7 @@ export function ProductDetailsPage() {
   const [quantity, setQuantity] = useState(1);
   const [cartMsg, setCartMsg] = useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [compatModelFilter, setCompatModelFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
 
   const [reviewerName, setReviewerName] = useState(user?.full_name || '');
@@ -73,6 +75,7 @@ export function ProductDetailsPage() {
         const found = all.find((p) => p.slug === productSlug) || null;
         setProduct(found);
         setSelectedImageIdx(0);
+        setCompatModelFilter('ALL');
         setQuantity(1);
         setCartMsg(null);
         setReviewStatus(null);
@@ -205,7 +208,13 @@ export function ProductDetailsPage() {
         {/* Image Gallery */}
         <div className="lg:col-span-5">
           <div className="aspect-square overflow-hidden rounded-xl border border-slate-200 bg-white p-6">
-            <LazyImage eager src={activeImg.image_url} alt={activeImg.alt_text || product.name} className="h-full w-full object-contain" />
+            <LazyImage
+              eager
+              src={activeImg.image_url}
+              fallbackSrc={images[1]?.image_url || '/images/parts/oil-filter.jpg'}
+              alt={activeImg.alt_text || product.name}
+              className="h-full w-full object-contain"
+            />
           </div>
           {images.length > 1 && (
             <div className="mt-3 flex gap-2 overflow-x-auto">
@@ -218,7 +227,12 @@ export function ProductDetailsPage() {
                     idx === selectedImageIdx ? 'border-blue-700 ring-2 ring-blue-600/20' : 'border-slate-200'
                   }`}
                 >
-                  <LazyImage src={im.image_url} alt="" className="h-full w-full object-contain" />
+                  <LazyImage
+                    src={im.image_url}
+                    fallbackSrc="/images/parts/oil-filter.jpg"
+                    alt=""
+                    className="h-full w-full object-contain"
+                  />
                 </button>
               ))}
             </div>
@@ -228,6 +242,11 @@ export function ProductDetailsPage() {
         {/* Product Info */}
         <div className="lg:col-span-7">
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {product.subcategory_name && (
+              <span className="rounded border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
+                {product.subcategory_name}
+              </span>
+            )}
             <a
               href="#reviews"
               className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-100"
@@ -254,6 +273,38 @@ export function ProductDetailsPage() {
             <div className="mt-0.5 text-xs font-medium text-slate-500">
               ( ₹ {formatMarutiMRP(effectivePrice)} / Unit )
             </div>
+          </div>
+
+          {/* Sheet Catalog Fitment Summary */}
+          <div className="mt-4 grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
+            <div>
+              <span className="font-semibold text-slate-500">Part Type:</span>{' '}
+              <span className="font-semibold text-slate-900">{product.subcategory_name || product.product_type}</span>
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Image Status:</span>{' '}
+              <span className="font-semibold text-slate-900">{product.specifications?.['Image Status'] || 'Verified'}</span>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="font-semibold text-slate-500">Listed Models:</span>{' '}
+              <span className="font-medium text-slate-900">
+                {product.specifications?.['Listed Models'] ||
+                  Array.from(new Set(product.compatibility.map((c) => c.car_name).filter(Boolean))).join(', ')}
+              </span>
+            </div>
+            {product.specifications?.['Source URL'] && (
+              <div className="sm:col-span-2">
+                <a
+                  href={product.specifications['Source URL']}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                >
+                  <span>Maruti Suzuki Genuine Parts Reference</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
           </div>
 
           <div className="mt-2 text-sm">
@@ -355,47 +406,85 @@ export function ProductDetailsPage() {
         </div>
       </div>
 
-      {/* Compatible Vehicles */}
+      {/* Compatible Vehicles — Exact Year & Variant Records */}
       <div className="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h2 className="text-lg font-bold text-slate-900">Compatible Maruti Suzuki Vehicles ({product.compatibility.length})</h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-lg font-bold text-slate-900">
+            Compatible Maruti Suzuki Vehicles ({product.compatibility.length} Year &amp; Variant Records)
+          </h2>
+          {product.compatibility.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCompatModelFilter('ALL')}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                  compatModelFilter === 'ALL'
+                    ? 'border-blue-700 bg-blue-700 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-700'
+                }`}
+              >
+                All Models
+              </button>
+              {Array.from(new Set(product.compatibility.map((c) => c.car_name).filter((n): n is string => Boolean(n)))).map(
+                (mName) => (
+                  <button
+                    key={mName}
+                    type="button"
+                    onClick={() => setCompatModelFilter(mName)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                      compatModelFilter === mName
+                        ? 'border-blue-700 bg-blue-700 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    {mName}
+                  </button>
+                )
+              )}
+            </div>
+          )}
+        </div>
+
         {product.compatibility.length === 0 ? (
           <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             Compatibility not verified. Verify your vehicle configuration before ordering.
           </p>
         ) : (
-          <div className="mt-4 max-h-80 overflow-x-auto overflow-y-auto">
+          <div className="mt-4 max-h-96 overflow-x-auto overflow-y-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="py-2 pr-3 font-semibold">Car Model</th>
-                  <th className="py-2 pr-3 font-semibold">Generation</th>
-                  <th className="py-2 pr-3 font-semibold">Years</th>
+                  <th className="py-2 pr-3 font-semibold">Variant</th>
+                  <th className="py-2 pr-3 font-semibold">Year &amp; Variant (As Listed)</th>
                   <th className="py-2 pr-3 font-semibold">Fuel</th>
                   <th className="py-2 font-semibold">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {product.compatibility.map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-2.5 pr-3 font-semibold text-blue-700">
-                      <Link to={`/cars/${c.car_slug || ''}`} className="hover:underline">
-                        Maruti {c.car_name}
-                      </Link>
-                    </td>
-                    <td className="py-2.5 pr-3 text-slate-700">{c.generation_name || 'All'}</td>
-                    <td className="py-2.5 pr-3 text-slate-700">
-                      {c.year_from || '—'}–{c.year_to || 'Present'}
-                    </td>
-                    <td className="py-2.5 pr-3 text-slate-700">{c.fuel_type || 'All'}</td>
-                    <td className="py-2.5">
-                      {c.is_verified ? (
-                        <span className="font-semibold text-emerald-700">Verified</span>
-                      ) : (
-                        <span className="font-semibold text-amber-700">Unverified</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {product.compatibility
+                  .filter((c) => compatModelFilter === 'ALL' || c.car_name === compatModelFilter)
+                  .map((c) => (
+                    <tr key={c.id}>
+                      <td className="py-2 pr-3 font-semibold text-blue-700">
+                        <Link to={`/cars/${c.car_slug || ''}`} className="hover:underline">
+                          Maruti {c.car_name}
+                        </Link>
+                      </td>
+                      <td className="py-2 pr-3 font-medium text-slate-800">{c.variant_name || 'All'}</td>
+                      <td className="py-2 pr-3 text-slate-600">
+                        {c.notes || `${c.year_from || '—'} - ${c.year_to || 'Till Present'} ${c.variant_name || ''}`}
+                      </td>
+                      <td className="py-2 pr-3 text-slate-700">{c.fuel_type || 'Petrol'}</td>
+                      <td className="py-2">
+                        {c.is_verified ? (
+                          <span className="font-semibold text-emerald-700">Verified</span>
+                        ) : (
+                          <span className="font-semibold text-amber-700">Unverified</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>

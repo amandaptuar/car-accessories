@@ -1,11 +1,15 @@
-import { isSupabaseConfigured, STORAGE_BUCKET, supabase } from '../lib/supabase';
+import { getSupabase, isSupabaseConfigured, STORAGE_BUCKET } from '../lib/supabase';
 import { validateImageFile } from '../lib/imageValidation';
 import { filterProductsByVehicle, type VehicleSelectionFilter } from '../lib/compatibility';
 import { calculateCouponDiscount } from '../lib/pricing';
 import { searchProducts } from '../lib/search';
 import {
   adjustInventoryLocal,
+  loadCarsLight,
+  loadCategoriesLight,
+  loadCurrentUserLight,
   loadPreviewDb,
+  loadSettingsLight,
   newId,
   placeOrderLocal,
   savePreviewDb,
@@ -125,10 +129,9 @@ function mapProductRow(row: Record<string, unknown>): Product {
 export const dataService = {
   // ---------------- AUTH ----------------
   async getCurrentUser(): Promise<UserProfile | null> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
-      if (!db.currentUserId) return null;
-      return db.users.find((u) => u.id === db.currentUserId) || null;
+      return loadCurrentUserLight();
     }
     const { data: sessionData } = await supabase.auth.getUser();
     if (!sessionData.user) return null;
@@ -151,8 +154,9 @@ export const dataService = {
   },
 
   async signIn(email: string, password: string): Promise<UserProfile> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const user = db.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
       if (!user || user.passwordHash !== btoa(password)) {
         throw new Error('Invalid email or password.');
@@ -174,8 +178,9 @@ export const dataService = {
   },
 
   async signUp(fullName: string, email: string, password: string, phone: string): Promise<UserProfile> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       if (db.users.some((u) => u.email.toLowerCase() === email.trim().toLowerCase())) {
         throw new Error('An account with this email already exists.');
       }
@@ -212,7 +217,7 @@ export const dataService = {
     if (isSupabaseConfigured) {
       throw new Error('Preview admin session is only available when Supabase env vars are not configured.');
     }
-    const db = loadPreviewDb();
+    const db = await loadPreviewDb();
     let admin = db.users.find((u) => u.role_name === 'super_admin');
     if (!admin) {
       admin = {
@@ -233,8 +238,9 @@ export const dataService = {
   },
 
   async signOut(): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.currentUserId = null;
       savePreviewDb(db);
       return;
@@ -243,6 +249,7 @@ export const dataService = {
   },
 
   async requestPasswordReset(email: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       return; // Preview mode displays clear info banner
     }
@@ -253,8 +260,9 @@ export const dataService = {
   },
 
   async updateProfile(userId: string, fullName: string, phone: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const user = db.users.find((u) => u.id === userId);
       if (user) {
         user.full_name = fullName;
@@ -269,17 +277,19 @@ export const dataService = {
 
   // ---------------- SETTINGS ----------------
   async getWebsiteSettings(): Promise<WebsiteSettings> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().settings;
+      return loadSettingsLight();
     }
     const { data, error } = await supabase.from('website_settings').select('*').eq('id', 1).single();
-    if (error || !data) return loadPreviewDb().settings;
+    if (error || !data) return loadSettingsLight();
     return data as WebsiteSettings;
   },
 
   async updateWebsiteSettings(updates: Partial<WebsiteSettings>): Promise<WebsiteSettings> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.settings = { ...db.settings, ...updates };
       savePreviewDb(db);
       return db.settings;
@@ -296,8 +306,9 @@ export const dataService = {
 
   // ---------------- CARS & CONFIGURATIONS ----------------
   async getCars(includeInactive = false): Promise<Car[]> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const cars = loadPreviewDb().cars;
+      const cars = loadCarsLight();
       return (includeInactive ? cars : cars.filter((c) => c.is_active)).sort(
         (a, b) => a.display_order - b.display_order
       );
@@ -315,8 +326,9 @@ export const dataService = {
     variants: CarVariant[];
     configurations: VehicleConfiguration[];
   } | null> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const car = db.cars.find((c) => c.slug === slug && c.is_active);
       if (!car) return null;
       return {
@@ -342,8 +354,9 @@ export const dataService = {
   },
 
   async upsertCar(carInput: Partial<Car> & { name: string; slug: string; image_url: string; year_start: number }): Promise<Car> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       if (carInput.id) {
         const idx = db.cars.findIndex((c) => c.id === carInput.id);
         if (idx >= 0) {
@@ -380,8 +393,9 @@ export const dataService = {
   },
 
   async deleteCar(carId: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.cars = db.cars.filter((c) => c.id !== carId);
       savePreviewDb(db);
       return;
@@ -391,8 +405,9 @@ export const dataService = {
   },
 
   async addGeneration(gen: Omit<CarGeneration, 'id'>): Promise<CarGeneration> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const created: CarGeneration = { id: newId('gen'), ...gen };
       db.generations.push(created);
       savePreviewDb(db);
@@ -404,8 +419,9 @@ export const dataService = {
   },
 
   async addVariant(variant: Omit<CarVariant, 'id'>): Promise<CarVariant> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const created: CarVariant = { id: newId('var'), ...variant };
       db.variants.push(created);
       savePreviewDb(db);
@@ -417,8 +433,9 @@ export const dataService = {
   },
 
   async getAllGenerationsAndVariants(): Promise<{ generations: CarGeneration[]; variants: CarVariant[] }> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       return { generations: db.generations, variants: db.variants };
     }
     const [g, v] = await Promise.all([
@@ -433,8 +450,9 @@ export const dataService = {
 
   // ---------------- CATEGORIES & SUBCATEGORIES ----------------
   async getCategories(includeInactive = false): Promise<{ categories: Category[]; subcategories: Subcategory[] }> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = loadCategoriesLight();
       const cats = (includeInactive ? db.categories : db.categories.filter((c) => c.is_active)).sort(
         (a, b) => a.display_order - b.display_order
       );
@@ -457,8 +475,9 @@ export const dataService = {
   },
 
   async upsertCategory(cat: Partial<Category> & { name: string; slug: string }): Promise<Category> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       if (cat.id) {
         const idx = db.categories.findIndex((c) => c.id === cat.id);
         if (idx >= 0) {
@@ -492,8 +511,9 @@ export const dataService = {
   },
 
   async deleteCategory(catId: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.categories = db.categories.filter((c) => c.id !== catId);
       db.subcategories = db.subcategories.filter((s) => s.category_id !== catId);
       savePreviewDb(db);
@@ -504,8 +524,9 @@ export const dataService = {
   },
 
   async addSubcategory(sub: Omit<Subcategory, 'id'>): Promise<Subcategory> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const created: Subcategory = { id: newId('sub'), ...sub };
       db.subcategories.push(created);
       savePreviewDb(db);
@@ -525,8 +546,9 @@ export const dataService = {
     searchQuery?: string;
   }): Promise<Product[]> {
     let list: Product[] = [];
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       list = db.products.map((p) => {
         const cat = db.categories.find((c) => c.id === p.category_id);
         const sub = db.subcategories.find((s) => s.id === p.subcategory_id);
@@ -617,8 +639,9 @@ export const dataService = {
     images: { image_url: string; alt_text?: string | null; is_primary: boolean }[];
     compatibility: Omit<ProductCompatibility, 'id' | 'product_id'>[];
   }): Promise<Product> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const now = new Date().toISOString();
       const cat = db.categories.find((c) => c.id === payload.category_id);
       const sub = db.subcategories.find((s) => s.id === payload.subcategory_id);
@@ -776,8 +799,9 @@ export const dataService = {
   },
 
   async deleteProduct(productId: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.products = db.products.filter((p) => p.id !== productId);
       savePreviewDb(db);
       return;
@@ -791,6 +815,7 @@ export const dataService = {
     const check = validateImageFile(file);
     if (!check.valid) throw new Error(check.error);
 
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       return await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -813,16 +838,18 @@ export const dataService = {
 
   // ---------------- WISHLIST & ADDRESSES ----------------
   async getWishlistProductIds(userId: string): Promise<string[]> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().wishlists[userId] || [];
+      return (await loadPreviewDb()).wishlists[userId] || [];
     }
     const { data } = await supabase.from('wishlists').select('product_id').eq('user_id', userId);
     return (data || []).map((r) => String(r.product_id));
   },
 
   async toggleWishlist(userId: string, productId: string): Promise<boolean> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const list = db.wishlists[userId] || [];
       const exists = list.includes(productId);
       db.wishlists[userId] = exists ? list.filter((id) => id !== productId) : [...list, productId];
@@ -845,16 +872,18 @@ export const dataService = {
   },
 
   async getAddresses(userId: string): Promise<Address[]> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().addresses.filter((a) => a.user_id === userId);
+      return (await loadPreviewDb()).addresses.filter((a) => a.user_id === userId);
     }
     const { data } = await supabase.from('addresses').select('*').eq('user_id', userId).order('is_default', { ascending: false });
     return (data || []) as Address[];
   },
 
   async saveAddress(addr: Omit<Address, 'id'> & { id?: string }): Promise<Address> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       if (addr.is_default) {
         db.addresses.forEach((a) => {
           if (a.user_id === addr.user_id) a.is_default = false;
@@ -887,8 +916,9 @@ export const dataService = {
   },
 
   async deleteAddress(id: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.addresses = db.addresses.filter((a) => a.id !== id);
       savePreviewDb(db);
       return;
@@ -898,8 +928,9 @@ export const dataService = {
 
   // ---------------- COUPONS & SHIPPING ----------------
   async validateCoupon(code: string, subtotal: number, userId?: string | null): Promise<{ valid: boolean; coupon?: Coupon; discount?: number; error?: string }> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const cpn = db.coupons.find((c) => c.code.toUpperCase() === code.trim().toUpperCase() && c.is_active);
       if (!cpn) return { valid: false, error: 'Invalid or inactive coupon code.' };
       if (subtotal < cpn.min_order_value) {
@@ -938,14 +969,16 @@ export const dataService = {
   },
 
   async getCoupons(): Promise<Coupon[]> {
-    if (!isSupabaseConfigured || !supabase) return loadPreviewDb().coupons;
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) return (await loadPreviewDb()).coupons;
     const { data } = await supabase.from('coupons').select('*').order('created_at', { ascending: false });
     return (data || []) as Coupon[];
   },
 
   async upsertCoupon(coupon: Partial<Coupon> & { code: string; discount_type: 'percentage' | 'fixed'; discount_value: number }): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       if (coupon.id) {
         const idx = db.coupons.findIndex((c) => c.id === coupon.id);
         if (idx >= 0) {
@@ -982,8 +1015,9 @@ export const dataService = {
   },
 
   async deleteCoupon(id: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.coupons = db.coupons.filter((c) => c.id !== id);
       savePreviewDb(db);
       return;
@@ -992,14 +1026,16 @@ export const dataService = {
   },
 
   async getShippingRules(): Promise<ShippingRule[]> {
-    if (!isSupabaseConfigured || !supabase) return loadPreviewDb().shippingRules;
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) return (await loadPreviewDb()).shippingRules;
     const { data } = await supabase.from('shipping_rules').select('*').order('pin_prefix', { ascending: true });
     return (data || []) as ShippingRule[];
   },
 
   async upsertShippingRule(rule: Partial<ShippingRule> & { pin_prefix: string; region_name: string }): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       if (rule.id) {
         const idx = db.shippingRules.findIndex((r) => r.id === rule.id);
         if (idx >= 0) {
@@ -1042,8 +1078,9 @@ export const dataService = {
     payment_method: 'cod' | 'razorpay';
     coupon_code?: string | null;
   }): Promise<{ order_id: string; order_number: string; total_amount: number }> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const order = placeOrderLocal(db, payload);
       return { order_id: order.id, order_number: order.order_number, total_amount: order.total_amount };
     }
@@ -1069,6 +1106,7 @@ export const dataService = {
     pendingCredentials?: boolean;
     error?: string;
   }> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       return {
         pendingCredentials: true,
@@ -1092,6 +1130,7 @@ export const dataService = {
     razorpay_signature?: string;
     status?: 'failed';
   }): Promise<{ verified: boolean; error?: string }> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       return { verified: false, error: 'Live verification unavailable without Supabase Edge Functions.' };
     }
@@ -1103,8 +1142,9 @@ export const dataService = {
   },
 
   async getUserOrders(userId: string): Promise<Order[]> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().orders.filter((o) => o.user_id === userId);
+      return (await loadPreviewDb()).orders.filter((o) => o.user_id === userId);
     }
     const { data, error } = await supabase
       .from('orders')
@@ -1122,8 +1162,9 @@ export const dataService = {
   },
 
   async getOrderByNumber(orderNumber: string): Promise<Order | null> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().orders.find((o) => o.order_number.toLowerCase() === orderNumber.trim().toLowerCase()) || null;
+      return (await loadPreviewDb()).orders.find((o) => o.order_number.toLowerCase() === orderNumber.trim().toLowerCase()) || null;
     }
     const { data: rpcData, error: rpcError } = await supabase.rpc('get_order_tracking_by_number', {
       p_order_number: orderNumber.trim(),
@@ -1147,8 +1188,9 @@ export const dataService = {
   },
 
   async getAllOrdersAdmin(): Promise<Order[]> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().orders;
+      return (await loadPreviewDb()).orders;
     }
     const { data, error } = await supabase
       .from('orders')
@@ -1165,8 +1207,9 @@ export const dataService = {
   },
 
   async updateOrderStatusAdmin(orderId: string, status: OrderStatus, note?: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       updateOrderStatusLocal(db, orderId, status, note);
       return;
     }
@@ -1179,8 +1222,9 @@ export const dataService = {
   },
 
   async updateShipmentAdmin(orderId: string, shipment: Partial<Shipment>): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       updateShipmentLocal(db, orderId, shipment);
       return;
     }
@@ -1189,8 +1233,9 @@ export const dataService = {
   },
 
   async updateOrderNotesAdmin(orderId: string, notes: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const ord = db.orders.find((o) => o.id === orderId);
       if (ord) {
         ord.internal_notes = notes;
@@ -1204,8 +1249,9 @@ export const dataService = {
 
   // ---------------- INVENTORY ----------------
   async adjustInventoryAdmin(productId: string, type: InventoryTransaction['transaction_type'], delta: number, notes: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       adjustInventoryLocal(db, productId, type, delta, notes);
       return;
     }
@@ -1219,8 +1265,9 @@ export const dataService = {
   },
 
   async getInventoryTransactions(): Promise<InventoryTransaction[]> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      return loadPreviewDb().inventoryTransactions;
+      return (await loadPreviewDb()).inventoryTransactions;
     }
     const { data } = await supabase
       .from('inventory_transactions')
@@ -1250,7 +1297,7 @@ export const dataService = {
     } catch {
       // Ignore storage parse error
     }
-    return loadPreviewDb().reviews.filter((r) => r.product_id === productId && r.is_approved);
+    return (await loadPreviewDb()).reviews.filter((r) => r.product_id === productId && r.is_approved);
   },
 
   async submitReview(review: { product_id: string; user_id?: string | null; user_name: string; rating: number; title: string; comment: string }): Promise<void> {
@@ -1274,14 +1321,15 @@ export const dataService = {
       // Ignore storage error
     }
 
-    const db = loadPreviewDb();
+    const db = await loadPreviewDb();
     db.reviews.unshift(newRev);
     savePreviewDb(db);
   },
 
   async requestReturn(orderId: string, userId: string, reason: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const ord = db.orders.find((o) => o.id === orderId);
       db.returns.unshift({
         id: newId('ret'),
@@ -1304,7 +1352,8 @@ export const dataService = {
   },
 
   async getReturnsAdmin(): Promise<ReturnRequest[]> {
-    if (!isSupabaseConfigured || !supabase) return loadPreviewDb().returns;
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) return (await loadPreviewDb()).returns;
     const { data } = await supabase.from('returns').select('*, orders(order_number)').order('created_at', { ascending: false });
     return (data || []).map((r: Record<string, unknown>) => ({
       ...(r as unknown as ReturnRequest),
@@ -1313,8 +1362,9 @@ export const dataService = {
   },
 
   async updateReturnAdmin(returnId: string, status: ReturnRequest['status'], adminNotes: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const ret = db.returns.find((r) => r.id === returnId);
       if (ret) {
         ret.status = status;
@@ -1331,8 +1381,9 @@ export const dataService = {
   },
 
   async submitSupportRequest(req: { user_id: string | null; name: string; email: string; phone: string; subject: string; message: string }): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       db.supportRequests.unshift({
         id: newId('sup'),
         ...req,
@@ -1348,14 +1399,16 @@ export const dataService = {
   },
 
   async getSupportRequests(): Promise<SupportRequest[]> {
-    if (!isSupabaseConfigured || !supabase) return loadPreviewDb().supportRequests;
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) return (await loadPreviewDb()).supportRequests;
     const { data } = await supabase.from('support_requests').select('*').order('created_at', { ascending: false });
     return (data || []) as SupportRequest[];
   },
 
   async updateSupportRequestAdmin(id: string, status: SupportRequest['status'], reply: string): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const req = db.supportRequests.find((s) => s.id === id);
       if (req) {
         req.status = status;
@@ -1369,8 +1422,9 @@ export const dataService = {
   },
 
   async getCustomersAdmin(): Promise<(UserProfile & { order_count: number; total_spent: number })[]> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       return db.users
         .filter((u) => u.role_name === 'customer')
         .map((u) => {
@@ -1404,8 +1458,9 @@ export const dataService = {
   },
 
   async toggleCustomerActiveAdmin(userId: string, isActive: boolean): Promise<void> {
+    const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
-      const db = loadPreviewDb();
+      const db = await loadPreviewDb();
       const u = db.users.find((x) => x.id === userId);
       if (u) {
         u.is_active = isActive;

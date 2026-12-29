@@ -1,51 +1,42 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { dataService } from '../services/dataService';
+import { SHEET_CAR_FUELS } from '../data/lightCatalog';
 import { SeoHead } from '../components/SeoHead';
 import { CarCard } from '../components/CarCard';
 import { CarGridSkeleton } from '../components/Skeletons';
-import type { Car, CarVariant } from '../types/database';
+import type { Car } from '../types/database';
+
+const CARS_BATCH_SIZE = 8;
 
 export function AllCarsPage() {
   const [cars, setCars] = useState<Car[]>([]);
-  const [variants, setVariants] = useState<CarVariant[]>([]);
   const [search, setSearch] = useState('');
   const [fuelFilter, setFuelFilter] = useState('All');
+  const [visibleLimit, setVisibleLimit] = useState(CARS_BATCH_SIZE);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([dataService.getCars(), dataService.getAllGenerationsAndVariants()])
-      .then(([c, gv]) => {
-        setCars(c);
-        setVariants(gv.variants);
-      })
+    dataService
+      .getCars()
+      .then(setCars)
       .finally(() => setLoading(false));
   }, []);
 
-  const fuelsByCar = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const v of variants) {
-      const arr = map.get(v.car_id) || [];
-      if (!arr.includes(v.fuel_type)) {
-        arr.push(v.fuel_type);
-        map.set(v.car_id, arr);
-      }
-    }
-    return map;
-  }, [variants]);
-
   const filtered = useMemo(() => {
     return cars.filter((c) => {
-      if (fuelFilter !== 'All' && !(fuelsByCar.get(c.id) || []).includes(fuelFilter)) return false;
+      if (fuelFilter !== 'All' && !(SHEET_CAR_FUELS[c.id] || []).includes(fuelFilter)) return false;
       if (search.trim() && !c.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
       return true;
     });
-  }, [cars, fuelFilter, search, fuelsByCar]);
+  }, [cars, fuelFilter, search]);
+
+  const visibleCars = filtered.slice(0, visibleLimit);
 
   return (
     <div className="mx-auto max-w-7xl px-3 py-8 sm:px-6">
       <SeoHead
         title="All Maruti Suzuki Cars — AutoParts Hub"
-        description="Browse current and discontinued Maruti Suzuki models to find generation-compatible spare parts."
+        description="Browse Maruti Suzuki models to find year- and variant-compatible genuine spare parts."
         canonicalPath="/cars"
       />
 
@@ -64,7 +55,10 @@ export function AllCarsPage() {
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setVisibleLimit(CARS_BATCH_SIZE);
+            }}
             placeholder="Search car model..."
             className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
           />
@@ -73,7 +67,10 @@ export function AllCarsPage() {
               <button
                 key={fuel}
                 type="button"
-                onClick={() => setFuelFilter(fuel)}
+                onClick={() => {
+                  setFuelFilter(fuel);
+                  setVisibleLimit(CARS_BATCH_SIZE);
+                }}
                 className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
                   fuelFilter === fuel
                     ? 'border-blue-700 bg-blue-700 text-white'
@@ -89,23 +86,37 @@ export function AllCarsPage() {
 
       {loading ? (
         <div className="mt-6">
-          <CarGridSkeleton count={10} />
+          <CarGridSkeleton count={8} />
         </div>
       ) : filtered.length === 0 ? (
         <div className="mt-10 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           No Maruti Suzuki models matched your search.
         </div>
       ) : (
-        <div className="animate-fade-in-up mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 sm:gap-4">
-          {filtered.map((car) => (
-            <CarCard
-              key={car.id}
-              car={car}
-              fuelTypes={fuelsByCar.get(car.id) || []}
-              activeFuel={fuelFilter}
-            />
-          ))}
-        </div>
+        <>
+          <div className="animate-fade-in-up mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 sm:gap-4">
+            {visibleCars.map((car, idx) => (
+              <CarCard
+                key={car.id}
+                car={car}
+                fuelTypes={SHEET_CAR_FUELS[car.id] || []}
+                activeFuel={fuelFilter}
+                eager={idx < 4}
+              />
+            ))}
+          </div>
+          {visibleLimit < filtered.length && (
+            <div className="mt-7 text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + CARS_BATCH_SIZE)}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-lg bg-blue-700 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 active:scale-95"
+              >
+                Load More Cars ({filtered.length - visibleLimit} remaining)
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

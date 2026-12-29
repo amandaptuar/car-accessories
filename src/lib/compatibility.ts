@@ -4,6 +4,7 @@ export interface VehicleSelectionFilter {
   carId: string;
   generationId?: string;
   variantId?: string;
+  variantName?: string;
   modelYear?: number;
   fuelType?: string;
 }
@@ -19,6 +20,13 @@ export function matchCompatibilityRule(
     return false;
   }
   if (filter.variantId && rule.variant_id && rule.variant_id !== filter.variantId) {
+    return false;
+  }
+  if (
+    filter.variantName &&
+    rule.variant_name &&
+    rule.variant_name.toLowerCase() !== filter.variantName.toLowerCase()
+  ) {
     return false;
   }
   if (filter.modelYear) {

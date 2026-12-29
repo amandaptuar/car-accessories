@@ -2,28 +2,29 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Banknote, CheckCircle2, RotateCcw, Truck } from 'lucide-react';
 import { dataService } from '../services/dataService';
+import { SHEET_CAR_FUELS } from '../data/lightCatalog';
 import { useStore } from '../context/StoreContext';
 import { SeoHead } from '../components/SeoHead';
 import { GlobalSearchBar } from '../components/GlobalSearchBar';
 import { CarCard } from '../components/CarCard';
 import { CarGridSkeleton } from '../components/Skeletons';
-import type { Car, CarVariant } from '../types/database';
+import type { Car } from '../types/database';
+
+const CARS_PAGE_SIZE = 6;
 
 export function HomePage() {
   const { settings } = useStore();
   const [cars, setCars] = useState<Car[]>([]);
-  const [variants, setVariants] = useState<CarVariant[]>([]);
   const [fuelFilter, setFuelFilter] = useState<string>('All');
-  const [showAllCars, setShowAllCars] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(CARS_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
-    Promise.all([dataService.getCars(), dataService.getAllGenerationsAndVariants()])
-      .then(([carsRes, gvRes]) => {
-        if (!active) return;
-        setCars(carsRes);
-        setVariants(gvRes.variants);
+    dataService
+      .getCars()
+      .then((carsRes) => {
+        if (active) setCars(carsRes);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -35,24 +36,13 @@ export function HomePage() {
 
   const fuelTypes = ['All', 'Petrol', 'Diesel', 'CNG', 'Strong Hybrid'];
 
-  const fuelsByCar = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const v of variants) {
-      const arr = map.get(v.car_id) || [];
-      if (!arr.includes(v.fuel_type)) {
-        arr.push(v.fuel_type);
-        map.set(v.car_id, arr);
-      }
-    }
-    return map;
-  }, [variants]);
-
   const filteredCars = useMemo(() => {
     if (fuelFilter === 'All') return cars;
-    return cars.filter((c) => (fuelsByCar.get(c.id) || []).includes(fuelFilter));
-  }, [cars, fuelFilter, fuelsByCar]);
+    return cars.filter((c) => (SHEET_CAR_FUELS[c.id] || []).includes(fuelFilter));
+  }, [cars, fuelFilter]);
 
-  const visibleCars = showAllCars ? filteredCars : filteredCars.slice(0, 10);
+  const visibleCars = filteredCars.slice(0, visibleCount);
+  const hasMoreCars = visibleCount < filteredCars.length;
 
   return (
     <div className="bg-[#f4f6f9]">
@@ -109,7 +99,10 @@ export function HomePage() {
             <button
               key={ft}
               type="button"
-              onClick={() => setFuelFilter(ft)}
+              onClick={() => {
+                setFuelFilter(ft);
+                setVisibleCount(CARS_PAGE_SIZE);
+              }}
               className={`shrink-0 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
                 fuelFilter === ft
                   ? 'border-blue-700 bg-blue-700 text-white shadow-sm'
@@ -123,31 +116,42 @@ export function HomePage() {
 
         {loading ? (
           <div className="mt-5">
-            <CarGridSkeleton count={10} />
+            <CarGridSkeleton count={6} />
           </div>
         ) : (
           <>
             {/* Strictly 2 cards per row on mobile, 4-5 on desktop */}
             <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 sm:gap-4">
-              {visibleCars.map((car) => (
+              {visibleCars.map((car, idx) => (
                 <CarCard
                   key={car.id}
                   car={car}
-                  fuelTypes={fuelsByCar.get(car.id) || []}
+                  fuelTypes={SHEET_CAR_FUELS[car.id] || []}
                   activeFuel={fuelFilter}
+                  eager={idx < 4}
                 />
               ))}
             </div>
 
-            {filteredCars.length > 10 && (
-              <div className="mt-7 text-center">
-                <button
-                  type="button"
-                  onClick={() => setShowAllCars((v) => !v)}
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-slate-300 bg-white px-6 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-700 hover:text-blue-700 active:scale-95"
-                >
-                  {showAllCars ? 'Show Fewer Models' : `Show All ${filteredCars.length} Models`}
-                </button>
+            {filteredCars.length > CARS_PAGE_SIZE && (
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+                {hasMoreCars ? (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((n) => n + CARS_PAGE_SIZE)}
+                    className="inline-flex min-h-[42px] items-center justify-center rounded-lg bg-blue-700 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 active:scale-95"
+                  >
+                    Load More Cars ({filteredCars.length - visibleCount} remaining)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount(CARS_PAGE_SIZE)}
+                    className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-slate-300 bg-white px-6 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-700 hover:text-blue-700 active:scale-95"
+                  >
+                    Show Fewer Cars
+                  </button>
+                )}
               </div>
             )}
           </>

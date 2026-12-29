@@ -1,412 +1,176 @@
 import type {
-  Car,
-  CarGeneration,
   CarVariant,
-  Category,
-  Coupon,
   Product,
-  ShippingRule,
-  Subcategory,
+  ProductCompatibility,
   VehicleConfiguration,
-  WebsiteSettings,
 } from '../types/database';
-import { buildResearchedDemoProducts } from './demoPartsCatalog.ts';
+import {
+  SEED_CARS,
+  SEED_CATEGORIES,
+  SEED_COUPONS,
+  SEED_GENERATIONS,
+  SEED_SETTINGS,
+  SEED_SHIPPING_RULES,
+  SEED_SUBCATEGORIES,
+  SHEET_MODELS,
+} from './lightCatalog.ts';
+import {
+  SHEET_CAR_VARIANTS,
+  SHEET_PARTS,
+  SHEET_VARIANT_STRINGS,
+  SHEET_YEAR_VARIANT_TUPLES,
+} from './sheetCatalogRaw.ts';
 
-export const SEED_SETTINGS: WebsiteSettings = {
-  id: 1,
-  site_name: 'AutoParts Hub',
-  tagline: 'Maruti Suzuki Compatible Spare Parts Marketplace',
-  logo_url: '',
-  favicon_url: '',
-  support_phone: '+91 1800-000-0000',
-  support_email: 'support@autopartshub.in',
-  business_address: 'Plot 42, Auto Ancillary Industrial Area, Gurugram, Haryana 122015',
-  gstin: 'Pending Live GSTIN Verification',
-  social_links: { instagram: '', facebook: '', youtube: '', linkedin: '' },
-  default_shipping_charge: 99,
-  free_shipping_threshold: 1999,
-  default_gst_rate: 18,
-  cod_enabled: true,
-  razorpay_enabled: false,
-  return_policy_days: 7,
-  homepage_hero_title: 'Find the Right Spare Part for Your Car',
-  homepage_hero_subtitle:
-    'Select your Maruti Suzuki car, generation, and variant to browse strictly verified compatible spare parts.',
-  footer_note:
-    'AutoParts Hub is an independent Maruti Suzuki compatible spare parts marketplace. Vehicle names and OEM part numbers are referenced strictly for compatibility identification.',
+export {
+  SEED_CARS,
+  SEED_CATEGORIES,
+  SEED_COUPONS,
+  SEED_GENERATIONS,
+  SEED_SETTINGS,
+  SEED_SHIPPING_RULES,
+  SEED_SUBCATEGORIES,
+  SHEET_MODELS,
 };
 
-export const SEED_SHIPPING_RULES: ShippingRule[] = [
-  {
-    id: 'sr-110',
-    pin_prefix: '110',
-    region_name: 'Delhi NCR',
-    base_charge: 69,
-    free_shipping_threshold: 1499,
-    estimated_days_min: 2,
-    estimated_days_max: 3,
-    cod_available: true,
-    is_serviceable: true,
-    courier_partner: 'Delhivery Express',
-  },
-  {
-    id: 'sr-122',
-    pin_prefix: '122',
-    region_name: 'Gurugram / Haryana NCR',
-    base_charge: 59,
-    free_shipping_threshold: 1499,
-    estimated_days_min: 1,
-    estimated_days_max: 2,
-    cod_available: true,
-    is_serviceable: true,
-    courier_partner: 'Bluedart Surface',
-  },
-  {
-    id: 'sr-400',
-    pin_prefix: '400',
-    region_name: 'Mumbai Metro',
-    base_charge: 79,
-    free_shipping_threshold: 1999,
-    estimated_days_min: 2,
-    estimated_days_max: 4,
-    cod_available: true,
-    is_serviceable: true,
-    courier_partner: 'Delhivery Surface',
-  },
-  {
-    id: 'sr-560',
-    pin_prefix: '560',
-    region_name: 'Bengaluru Metro',
-    base_charge: 89,
-    free_shipping_threshold: 1999,
-    estimated_days_min: 3,
-    estimated_days_max: 5,
-    cod_available: true,
-    is_serviceable: true,
-    courier_partner: 'Xpressbees Surface',
-  },
-  {
-    id: 'sr-default',
-    pin_prefix: 'DEFAULT',
-    region_name: 'Rest of India',
-    base_charge: 99,
-    free_shipping_threshold: 1999,
-    estimated_days_min: 4,
-    estimated_days_max: 7,
-    cod_available: true,
-    is_serviceable: true,
-    courier_partner: 'Delhivery Surface',
-  },
-];
+const CAR_VARIANT_LOOKUP = new Map<string, (typeof SHEET_CAR_VARIANTS)[number]>();
+for (const cv of SHEET_CAR_VARIANTS) {
+  CAR_VARIANT_LOOKUP.set(`${cv.car_idx}|${cv.name}`, cv);
+}
 
-export const SEED_COUPONS: Coupon[] = [
-  {
-    id: 'cpn-maruti10',
-    code: 'MARUTI10',
-    description: '10% off on orders above ₹999 (max ₹500)',
-    discount_type: 'percentage',
-    discount_value: 10,
-    min_order_value: 999,
-    max_discount: 500,
-    usage_limit: 1000,
-    used_count: 0,
-    per_customer_limit: 3,
-    starts_at: '2025-01-01T00:00:00Z',
-    expires_at: null,
-    is_active: true,
-  },
-];
+export const SEED_VARIANTS: CarVariant[] = SHEET_CAR_VARIANTS.map((v) => ({
+  id: v.id,
+  car_id: v.car_id,
+  generation_id: `gen-${SHEET_MODELS[v.car_idx].slug}-all`,
+  name: v.name,
+  fuel_type: v.fuel_type,
+  engine_spec: `Maruti ${SHEET_MODELS[v.car_idx].name} ${v.name}`,
+  transmission: v.transmission,
+  is_active: true,
+}));
 
-export const SEED_CATEGORIES: Category[] = [
-  { id: 'cat-ac-heater', name: 'Air Conditioning', slug: 'air-conditioning', description: 'AC compressors, condensers, evaporators, blowers, heater units, and cabin filters.', image_url: '/images/parts/ac-compressor.jpg', icon_name: 'Snowflake', display_order: 1, is_active: true },
-  { id: 'cat-body', name: 'Body', slug: 'body', description: 'Front & rear bumpers, headlamps, tail lamps, ORVM mirrors, fenders, and panels.', image_url: '/images/parts/headlight-assembly.jpg', icon_name: 'Car', display_order: 2, is_active: true },
-  { id: 'cat-car-care', name: 'Car Care', slug: 'car-care', description: 'Ecstar engine oils, coolants, windshield cleaners, wipers, and maintenance care.', image_url: '/images/parts/engine-oil-care.jpg', icon_name: 'Sparkles', display_order: 3, is_active: true },
-  { id: 'cat-diy', name: 'Do It Yourself', slug: 'do-it-yourself', description: 'Owner-installable genuine filters, wiper blades, bulbs, fuses, and spark plugs.', image_url: '/images/parts/air-filter.jpg', icon_name: 'Wrench', display_order: 4, is_active: true },
-  { id: 'cat-electric', name: 'Electrical', slug: 'electrical', description: 'Batteries, alternators, starter motors, switches, wiring harnesses, and relays.', image_url: '/images/parts/alternator.jpg', icon_name: 'Zap', display_order: 5, is_active: true },
-  { id: 'cat-engine', name: 'Engine', slug: 'engine', description: 'Oil filters, cooling fans, air filters, timing kits, water pumps, and engine parts.', image_url: '/images/parts/oil-filter.jpg', icon_name: 'Cog', display_order: 6, is_active: true },
-  { id: 'cat-service-combo', name: 'Service Combo Packs', slug: 'service-combo-packs', description: 'Bundled periodic service kits combining genuine oils, filters, pads, and belts.', image_url: '/images/parts/timing-belt.jpg', icon_name: 'Package', display_order: 7, is_active: true },
-  { id: 'cat-suspension-braking', name: 'Suspension & Braking', slug: 'suspension-braking', description: 'Brake pad sets, ventilated discs, shock absorbers, struts, calipers, and arms.', image_url: '/images/parts/brake-pads.jpg', icon_name: 'Disc', display_order: 8, is_active: true },
-  { id: 'cat-transmission', name: 'Transmission', slug: 'transmission', description: 'Clutch cover & disc kits, release bearings, gear cables, and drive axles.', image_url: '/images/parts/clutch-kit.jpg', icon_name: 'GitBranch', display_order: 9, is_active: true },
-  { id: 'cat-exhaust', name: 'Exhaust System', slug: 'exhaust-system', description: 'Catalytic converters, muffler silencers, EGR coolers, manifolds, and gaskets.', image_url: '/images/parts/muffler.jpg', icon_name: 'Wind', display_order: 10, is_active: true },
-  { id: 'cat-fuel', name: 'Fuel Supply', slug: 'fuel-supply', description: 'Fuel filter assemblies, pumps, MPFI/CRDi injectors, fuel rails, and canisters.', image_url: '/images/parts/fuel-injector.jpg', icon_name: 'Fuel', display_order: 11, is_active: true },
-  { id: 'cat-interior', name: 'Interior', slug: 'interior', description: 'Gear knobs, steering trim, dashboard pods, IRVM mirrors, and cabin harnesses.', image_url: '/images/parts/suzuki-interior.jpg', icon_name: 'Armchair', display_order: 12, is_active: true },
-  { id: 'cat-steering', name: 'Steering', slug: 'steering', description: 'EPS steering racks, columns, tie rod ends, knuckles, and steering wheels.', image_url: '/images/parts/steering-rack.jpg', icon_name: 'Navigation', display_order: 13, is_active: true },
-  { id: 'cat-trims', name: 'Trims', slug: 'trims', description: 'Fender cladding, exterior bezels, ORVM covers, alloy trims, and bumper grilles.', image_url: '/images/parts/alloy-wheel.jpg', icon_name: 'Layers', display_order: 14, is_active: true },
-  { id: 'cat-wheel-drive', name: 'Wheel Drive', slug: 'wheel-drive', description: 'Drive shafts, CV joints, wheel hub bearings, differential caps, and flanges.', image_url: '/images/parts/drive-shaft.jpg', icon_name: 'CircleDot', display_order: 15, is_active: true },
-];
+export const SEED_CONFIGURATIONS: VehicleConfiguration[] = [];
 
-const SUBCAT_DEFS: Record<string, string[]> = {
-  'cat-ac-heater': ['AC Blower & Components', 'AC Components', 'AC Compressor', 'AC Condenser Assembly', 'AC Evaporator', 'AC Heater Unit', 'Cabin Air Filter', 'Cooling Fan & Shroud'],
-  'cat-body': ['Front Bumper', 'Rear Bumper', 'Headlamp Assembly', 'Tail Lamp Assembly', 'ORVM Side Mirrors', 'Fenders & Cladding', 'Doors & Handles', 'Windshield & Glass', 'Bonnet & Boot', 'Grille & Garnish'],
-  'cat-car-care': ['Ecstar Engine Oil', 'Engine & HVAC Coolant', 'Brake Cleaner & Spray', 'Car Shampoo & Polish', 'Wiper Blades', 'Microfiber Care', 'Battery & Maintenance'],
-  'cat-diy': ['DIY Air Filter Element', 'DIY Oil Filter Kit', 'DIY Fuel Filter Cartridge', 'DIY Spark Plug Tune-Up', 'DIY Tail Lamp Replacement', 'DIY ORVM Glass & Cap'],
-  'cat-electric': ['Alternator Assembly', 'Starter Motor', 'Battery & Harness', 'Combination Switches', 'Headlamp LED Module', 'Glow Plug Set (DDiS)', 'Tail Lamp Wiring & Bulbs', 'Sensors & Relays'],
-  'cat-engine': ['Oil Filter', 'Fan Assembly- Engine Cooling', 'Engine Air Filter', 'Timing Belt & Tensioner', 'Water Pump Assembly', 'Spark Plugs', 'Turbocharger (DDiS)', 'Cylinder Head Gasket'],
-  'cat-service-combo': ['Periodic Oil & Filter Combo', 'Air & Oil Maintenance Pack', 'Filter & Washer Service Kit', 'Front Brake Service Pack', 'Timing & Cooling Overhaul Kit', 'Ignition Tune-Up Combo'],
-  'cat-suspension-braking': ['Brake Pads', 'Brake Discs', 'Front Shock Absorber Strut', 'Lower Control Arm', 'Rear Brake Shoes & Drum', 'Brake Caliper & Booster'],
-  'cat-transmission': ['Clutch Cover & Disc Kit', 'Clutch Release Bearing', 'Gear Shift Lever & Cable', 'Gearbox Bearings', 'Half-Shaft CV Axle', 'Ecstar Gear Oil', 'Differential Retainer'],
-  'cat-exhaust': ['Catalytic Converter', 'Muffler & Silencer', 'Exhaust Gaskets', 'EGR Coolant Cooler', 'Exhaust Manifold & Clamps', 'Exhaust Turbo Core'],
-  'cat-fuel': ['Fuel Filter Assembly', 'Fuel Injectors', 'Fuel Intake Cleaner', 'Fuel Pump Drive Kit', 'Fuel Rail & Manifold Gasket', 'Fuel Plunger Assembly'],
-  'cat-interior': ['Console & Shifter', 'Steering Wheel Trim', 'Dashboard Control Pod', 'Interior Mirror & Visor', 'Cabin Fuse & Harness', 'Sill & Door Garnish'],
-  'cat-steering': ['EPS Steering Rack', 'Steering Wheel Assembly', 'Tie Rod & Knuckle', 'EPS Assist Motor', 'Steering Column Bearing', 'Steering Horn & Switch'],
-  'cat-trims': ['Alloy & Fender Garnish', 'Bumper Lower Grille Trim', 'ORVM Cover Trim', 'LED Tail Lamp Trim', 'Chrome DRL Bezel', 'Console Satin Bezel'],
-  'cat-wheel-drive': ['Drive Shafts', 'Wheel Hub Bearings', 'Alloy Wheel & Hub Kit', 'Wheel Hub Rotor Flange', 'Differential Carrier Cap', 'Hub Caliper Bracket'],
-};
+const CAT_BY_ID = new Map(SEED_CATEGORIES.map((c) => [c.id, c]));
 
-export const SEED_SUBCATEGORIES: Subcategory[] = Object.entries(SUBCAT_DEFS).flatMap(([catId, names]) =>
-  names.map((name, idx) => ({
-    id: `sub-${catId}-${idx + 1}`,
-    category_id: catId,
-    name,
-    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    display_order: idx + 1,
-    is_active: true,
-  }))
-);
+// Group all 6,735 year-and-variant tuples by partIdx
+const COMPAT_BY_PART_IDX: ProductCompatibility[][] = Array.from({ length: SHEET_PARTS.length }, () => []);
+SHEET_YEAR_VARIANT_TUPLES.forEach((tuple, idx) => {
+  const [partIdx, carIdx, yearFrom, yearTo, varIdx, customListedLabel] = tuple;
+  const part = SHEET_PARTS[partIdx];
+  const car = SHEET_MODELS[carIdx];
+  const variantName = SHEET_VARIANT_STRINGS[varIdx];
+  const varMeta = CAR_VARIANT_LOOKUP.get(`${carIdx}|${variantName}`);
+  const listedLabel = customListedLabel || `${yearFrom ?? ''} - ${yearTo ?? 'Till Present'} ${variantName}`;
+  const productId = `prod-${part.part_number.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
-export const SEED_CARS: Car[] = [
-  { id: 'car-baleno', name: 'Baleno', slug: 'baleno', body_type: 'Hatchback', image_url: '/images/cars/baleno.jpg', summary: 'Premium NEXA hatchback across 1st Gen (2015–2022) and New Age Baleno (2022–Present).', year_start: 2015, year_end: null, is_discontinued: false, is_active: true, display_order: 1 },
-  { id: 'car-swift', name: 'Swift', slug: 'swift', body_type: 'Hatchback', image_url: '/images/cars/swift.jpg', summary: 'Iconic Maruti Suzuki sporty hatchback spanning four generations.', year_start: 2005, year_end: null, is_discontinued: false, is_active: true, display_order: 2 },
-  { id: 'car-dzire', name: 'Dzire', slug: 'dzire', body_type: 'Sedan', image_url: '/images/cars/dzire.jpg', summary: 'Compact sedan across Petrol, legacy Diesel, and S-CNG configurations.', year_start: 2008, year_end: null, is_discontinued: false, is_active: true, display_order: 3 },
-  { id: 'car-wagon-r', name: 'Wagon R', slug: 'wagon-r', body_type: 'Hatchback', image_url: '/images/cars/wagon-r.jpg', summary: 'Tall-boy family hatchback available in 1.0L K10C and 1.2L K12N engines.', year_start: 1999, year_end: null, is_discontinued: false, is_active: true, display_order: 4 },
-  { id: 'car-brezza', name: 'Brezza', slug: 'brezza', body_type: 'Compact SUV', image_url: '/images/cars/brezza.jpg', summary: 'Compact urban SUV (Vitara Brezza DDiS & K15C Smart Hybrid / CNG).', year_start: 2016, year_end: null, is_discontinued: false, is_active: true, display_order: 5 },
-  { id: 'car-alto-800', name: 'Alto 800', slug: 'alto-800', body_type: 'Hatchback', image_url: '/images/cars/alto-800.jpg', summary: 'Reliable entry hatchback powered by the 796cc F8D engine.', year_start: 2012, year_end: 2023, is_discontinued: true, is_active: true, display_order: 6 },
-  { id: 'car-alto-k10', name: 'Alto K10', slug: 'alto-k10', body_type: 'Hatchback', image_url: '/images/cars/alto-k10.jpg', summary: '1.0L K-Series city hatchback in Manual, AGS/AMT, and S-CNG.', year_start: 2010, year_end: null, is_discontinued: false, is_active: true, display_order: 7 },
-  { id: 'car-ertiga', name: 'Ertiga', slug: 'ertiga', body_type: 'MPV', image_url: '/images/cars/ertiga.jpg', summary: '7-seater family MPV with 1.5L K15B/K15C Smart Hybrid and legacy DDiS.', year_start: 2012, year_end: null, is_discontinued: false, is_active: true, display_order: 8 },
-  { id: 'car-fronx', name: 'Fronx', slug: 'fronx', body_type: 'Compact SUV', image_url: '/images/cars/fronx.jpg', summary: 'Coupe-style NEXA compact crossover with 1.2L DualJet and 1.0L Boosterjet.', year_start: 2023, year_end: null, is_discontinued: false, is_active: true, display_order: 9 },
-  { id: 'car-grand-vitara', name: 'Grand Vitara', slug: 'grand-vitara', body_type: 'SUV', image_url: '/images/cars/grand-vitara.jpg', summary: 'Mid-size NEXA SUV in Smart Hybrid, Strong Hybrid, and ALLGRIP AWD.', year_start: 2022, year_end: null, is_discontinued: false, is_active: true, display_order: 10 },
-  { id: 'car-s-presso', name: 'S-Presso', slug: 's-presso', body_type: 'Hatchback', image_url: '/images/cars/s-presso.jpg', summary: 'High-stance mini-SUV hatchback powered by 1.0L K10B/K10C.', year_start: 2019, year_end: null, is_discontinued: false, is_active: true, display_order: 11 },
-  { id: 'car-celerio', name: 'Celerio', slug: 'celerio', body_type: 'Hatchback', image_url: '/images/cars/celerio.jpg', summary: 'Fuel-efficient city hatchback with DualJet K10C and AMT options.', year_start: 2014, year_end: null, is_discontinued: false, is_active: true, display_order: 12 },
-  { id: 'car-ignis', name: 'Ignis', slug: 'ignis', body_type: 'Hatchback', image_url: '/images/cars/ignis.jpg', summary: 'Compact urban crossover hatchback from NEXA powered by 1.2L K12M.', year_start: 2017, year_end: null, is_discontinued: false, is_active: true, display_order: 13 },
-  { id: 'car-xl6', name: 'XL6', slug: 'xl6', body_type: 'MPV', image_url: '/images/cars/xl6.jpg', summary: '6-seater captain-chair NEXA MPV with K15C Smart Hybrid.', year_start: 2019, year_end: null, is_discontinued: false, is_active: true, display_order: 14 },
-  { id: 'car-jimny', name: 'Jimny', slug: 'jimny', body_type: 'SUV', image_url: '/images/cars/jimny.jpg', summary: '5-door ladder-frame 4x4 off-roader with ALLGRIP PRO and K15B.', year_start: 2023, year_end: null, is_discontinued: false, is_active: true, display_order: 15 },
-  { id: 'car-eeco', name: 'Eeco', slug: 'eeco', body_type: 'Van', image_url: '/images/cars/eeco.jpg', summary: 'Versatile utility & passenger van powered by 1.2L G12B / K12N.', year_start: 2010, year_end: null, is_discontinued: false, is_active: true, display_order: 16 },
-  { id: 'car-invicto', name: 'Invicto', slug: 'invicto', body_type: 'MPV', image_url: '/images/cars/invicto.jpg', summary: 'Flagship 2.0L Strong Hybrid NEXA MPV.', year_start: 2023, year_end: null, is_discontinued: false, is_active: true, display_order: 17 },
-  { id: 'car-ciaz', name: 'Ciaz', slug: 'ciaz', body_type: 'Sedan', image_url: '/images/cars/ciaz.jpg', summary: 'Mid-size executive sedan with K14B, K15B Smart Hybrid, and legacy DDiS.', year_start: 2014, year_end: null, is_discontinued: false, is_active: true, display_order: 18 },
-  { id: 'car-s-cross', name: 'S-Cross', slug: 's-cross', body_type: 'Compact SUV', image_url: '/images/cars/s-cross.jpg', summary: 'Discontinued NEXA crossover in 1.3/1.6 DDiS and 1.5L K15B Petrol.', year_start: 2015, year_end: 2022, is_discontinued: true, is_active: true, display_order: 19 },
-  { id: 'car-ritz', name: 'Ritz', slug: 'ritz', body_type: 'Hatchback', image_url: '/images/cars/ritz.jpg', summary: 'Discontinued tall hatchback in K12M Petrol and 1.3L DDiS Diesel.', year_start: 2009, year_end: 2017, is_discontinued: true, is_active: true, display_order: 20 },
-  { id: 'car-a-star', name: 'A-Star', slug: 'a-star', body_type: 'Hatchback', image_url: '/images/cars/a-star.jpg', summary: 'Discontinued compact city hatchback with 998cc K10B engine.', year_start: 2008, year_end: 2014, is_discontinued: true, is_active: true, display_order: 21 },
-  { id: 'car-estilo', name: 'Estilo', slug: 'estilo', body_type: 'Hatchback', image_url: '/images/cars/estilo.jpg', summary: 'Discontinued Zen Estilo hatchback in 1.1L F10D and 1.0L K10B.', year_start: 2006, year_end: 2014, is_discontinued: true, is_active: true, display_order: 22 },
-  { id: 'car-omni', name: 'Omni', slug: 'omni', body_type: 'Van', image_url: '/images/cars/omni.jpg', summary: 'Classic 796cc F8B microvan.', year_start: 1984, year_end: 2019, is_discontinued: true, is_active: true, display_order: 23 },
-  { id: 'car-gypsy', name: 'Gypsy', slug: 'gypsy', body_type: 'Utility', image_url: '/images/cars/gypsy.jpg', summary: 'Iconic 4x4 utility SUV (MG410 & Gypsy King MG413W).', year_start: 1985, year_end: 2019, is_discontinued: true, is_active: true, display_order: 24 },
-  { id: 'car-800', name: '800', slug: '800', body_type: 'Hatchback', image_url: '/images/cars/800.jpg', summary: 'Historic 796cc F8B hatchback across SS80, SB308, and MPFI generations.', year_start: 1983, year_end: 2014, is_discontinued: true, is_active: true, display_order: 25 },
-  { id: 'car-zen', name: 'Zen', slug: 'zen', body_type: 'Hatchback', image_url: '/images/cars/zen.jpg', summary: 'Classic discontinued G10B 993cc hatchback.', year_start: 1993, year_end: 2006, is_discontinued: true, is_active: true, display_order: 26 },
-  { id: 'car-esteem', name: 'Esteem', slug: 'esteem', body_type: 'Sedan', image_url: '/images/cars/esteem.jpg', summary: 'Classic discontinued 1.3L G13BB sedan.', year_start: 1994, year_end: 2007, is_discontinued: true, is_active: true, display_order: 27 },
-  { id: 'car-sx4', name: 'SX4', slug: 'sx4', body_type: 'Sedan', image_url: '/images/cars/sx4.jpg', summary: 'Discontinued M16A 1.6L VVT & 1.3L DDiS sedan.', year_start: 2007, year_end: 2014, is_discontinued: true, is_active: true, display_order: 28 },
-  { id: 'car-kizashi', name: 'Kizashi', slug: 'kizashi', body_type: 'Sedan', image_url: '/images/cars/kizashi.jpg', summary: 'Discontinued 2.4L J24B flagship sedan.', year_start: 2011, year_end: 2014, is_discontinued: true, is_active: true, display_order: 29 },
-];
+  COMPAT_BY_PART_IDX[partIdx].push({
+    id: `cmp-${idx + 1}`,
+    product_id: productId,
+    car_id: car.id,
+    car_name: car.name,
+    car_slug: car.slug,
+    generation_id: `gen-${car.slug}-all`,
+    generation_name: `${car.year_start}–${car.year_end ?? 'Present'}`,
+    variant_id: varMeta?.id || null,
+    variant_name: variantName,
+    year_from: yearFrom,
+    year_to: yearTo,
+    fuel_type: varMeta?.fuel_type || 'Petrol',
+    engine_spec: varMeta?.transmission || null,
+    notes: listedLabel,
+    is_verified: true,
+  });
+});
 
-export const SEED_GENERATIONS: CarGeneration[] = [
-  { id: 'gen-baleno-1', car_id: 'car-baleno', name: '1st Gen (2015–2022)', code: 'WB-G1', year_from: 2015, year_to: 2022, is_active: true },
-  { id: 'gen-baleno-2', car_id: 'car-baleno', name: '2nd Gen New Age (2022–Present)', code: 'WB-G2', year_from: 2022, year_to: null, is_active: true },
-  { id: 'gen-swift-3', car_id: 'car-swift', name: '3rd Gen (2018–2024)', code: 'AZH-G3', year_from: 2018, year_to: 2024, is_active: true },
-  { id: 'gen-swift-4', car_id: 'car-swift', name: '4th Gen Epic New Swift (2024–Present)', code: 'AZH-G4', year_from: 2024, year_to: null, is_active: true },
-  ...SEED_CARS.filter((c) => !['car-baleno', 'car-swift'].includes(c.id)).map((c) => ({
-    id: `gen-${c.slug}-1`,
-    car_id: c.id,
-    name: `Standard Generation (${c.year_start}–${c.year_end ?? 'Present'})`,
-    code: `${c.slug.slice(0, 4).toUpperCase()}-G1`,
-    year_from: c.year_start,
-    year_to: c.year_end,
-    is_active: true,
-  })),
-];
+export const SEED_PRODUCTS: Product[] = SHEET_PARTS.map((p, idx) => {
+  const productId = `prod-${p.part_number.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const cleanSlug = `${p.product_name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${p.part_number.toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
+  const cat = CAT_BY_ID.get(p.category_id);
+  const compatRows = COMPAT_BY_PART_IDX[idx] || [];
+  const hasLinkedPhoto = Boolean(p.linked_image_url);
 
-const DIESEL_CAPABLE_SLUGS = new Set([
-  'baleno', 'swift', 'dzire', 'brezza', 'ertiga', 'ciaz', 's-cross', 'ritz', 'sx4', 'zen', 'esteem',
-]);
-const CNG_CAPABLE_SLUGS = new Set([
-  'baleno', 'swift', 'dzire', 'wagon-r', 'brezza', 'alto-800', 'alto-k10', 'ertiga', 'fronx', 'grand-vitara', 's-presso', 'celerio', 'xl6', 'eeco', 'omni', 'estilo',
-]);
-const HYBRID_CAPABLE_SLUGS = new Set(['grand-vitara', 'invicto']);
+  // Every product within a category gets a strictly unique primary image; external linked photo adds fallback
+  const images =
+    p.image_url !== p.fallback_img
+      ? [
+          {
+            id: `img-${productId}-1`,
+            product_id: productId,
+            image_url: p.image_url,
+            alt_text: `${p.product_name} (${p.part_number})`,
+            is_primary: true,
+            sort_order: 1,
+          },
+          {
+            id: `img-${productId}-2`,
+            product_id: productId,
+            image_url: p.fallback_img,
+            alt_text: `${p.product_name} Studio Fallback`,
+            is_primary: false,
+            sort_order: 2,
+          },
+        ]
+      : [
+          {
+            id: `img-${productId}-1`,
+            product_id: productId,
+            image_url: p.image_url,
+            alt_text: `${p.product_name} (${p.part_number})`,
+            is_primary: true,
+            sort_order: 1,
+          },
+        ];
 
-export const SEED_VARIANTS: CarVariant[] = [
-  { id: 'var-baleno-1-p', car_id: 'car-baleno', generation_id: 'gen-baleno-1', name: 'Delta 1.2 K12M Petrol', fuel_type: 'Petrol', engine_spec: '1.2L K12M VVT (1197 cc)', transmission: 'Manual', is_active: true },
-  { id: 'var-baleno-1-d', car_id: 'car-baleno', generation_id: 'gen-baleno-1', name: 'Zeta 1.3 DDiS 190 Diesel', fuel_type: 'Diesel', engine_spec: '1.3L D13A DDiS (1248 cc)', transmission: 'Manual', is_active: true },
-  { id: 'var-baleno-2-p', car_id: 'car-baleno', generation_id: 'gen-baleno-2', name: 'Alpha 1.2 K12N DualJet Petrol', fuel_type: 'Petrol', engine_spec: '1.2L K12N DualJet (1197 cc)', transmission: 'Manual', is_active: true },
-  { id: 'var-baleno-2-cng', car_id: 'car-baleno', generation_id: 'gen-baleno-2', name: 'Zeta 1.2 S-CNG', fuel_type: 'CNG', engine_spec: '1.2L K12N S-CNG (1197 cc)', transmission: 'Manual', is_active: true },
-  { id: 'var-swift-3-p', car_id: 'car-swift', generation_id: 'gen-swift-3', name: 'VXi 1.2 K12M/K12N Petrol', fuel_type: 'Petrol', engine_spec: '1.2L K-Series (1197 cc)', transmission: 'Manual', is_active: true },
-  { id: 'var-swift-3-d', car_id: 'car-swift', generation_id: 'gen-swift-3', name: 'VDi / ZDi 1.3 DDiS Diesel', fuel_type: 'Diesel', engine_spec: '1.3L D13A DDiS (1248 cc)', transmission: 'Manual', is_active: true },
-  { id: 'var-swift-4-p', car_id: 'car-swift', generation_id: 'gen-swift-4', name: 'ZXi 1.2 Z12E Petrol', fuel_type: 'Petrol', engine_spec: '1.2L Z12E 3-Cyl (1197 cc)', transmission: 'Manual', is_active: true },
-  { id: 'var-swift-4-cng', car_id: 'car-swift', generation_id: 'gen-swift-4', name: 'VXi 1.2 Z12E S-CNG', fuel_type: 'CNG', engine_spec: '1.2L Z12E S-CNG (1197 cc)', transmission: 'Manual', is_active: true },
-  ...SEED_CARS.filter((c) => !['car-baleno', 'car-swift'].includes(c.id)).flatMap((c) => {
-    const genId = `gen-${c.slug}-1`;
-    const list: CarVariant[] = [
-      {
-        id: `var-${c.slug}-petrol`,
-        car_id: c.id,
-        generation_id: genId,
-        name: `${c.name} Petrol`,
-        fuel_type: 'Petrol',
-        engine_spec: 'Maruti Suzuki OEM Petrol Spec',
-        transmission: 'Manual',
-        is_active: true,
-      },
-    ];
-    if (DIESEL_CAPABLE_SLUGS.has(c.slug)) {
-      list.push({
-        id: `var-${c.slug}-diesel`,
-        car_id: c.id,
-        generation_id: genId,
-        name: `${c.name} DDiS Diesel`,
-        fuel_type: 'Diesel',
-        engine_spec: 'Maruti Suzuki DDiS Turbo Diesel Spec',
-        transmission: 'Manual',
-        is_active: true,
-      });
-    }
-    if (CNG_CAPABLE_SLUGS.has(c.slug)) {
-      list.push({
-        id: `var-${c.slug}-cng`,
-        car_id: c.id,
-        generation_id: genId,
-        name: `${c.name} S-CNG`,
-        fuel_type: 'CNG',
-        engine_spec: 'Maruti Suzuki Factory S-CNG Spec',
-        transmission: 'Manual',
-        is_active: true,
-      });
-    }
-    if (HYBRID_CAPABLE_SLUGS.has(c.slug)) {
-      list.push({
-        id: `var-${c.slug}-hybrid`,
-        car_id: c.id,
-        generation_id: genId,
-        name: `${c.name} Strong Hybrid`,
-        fuel_type: 'Strong Hybrid',
-        engine_spec: 'Intelligent Electric Hybrid e-CVT',
-        transmission: 'CVT',
-        is_active: true,
-      });
-    }
-    return list;
-  }),
-];
-
-export const SEED_CONFIGURATIONS: VehicleConfiguration[] = [
-  ...Array.from({ length: 8 }, (_, idx) => ({
-    id: `cfg-baleno-g1-${2015 + idx}`,
-    car_id: 'car-baleno',
-    generation_id: 'gen-baleno-1',
-    variant_id: 'var-baleno-1-p',
-    model_year: 2015 + idx,
-    fuel_type: 'Petrol',
-    engine_code: 'K12M',
-    transmission: 'Manual',
-    is_active: true,
-  })),
-  ...Array.from({ length: 5 }, (_, idx) => ({
-    id: `cfg-baleno-g1-d-${2015 + idx}`,
-    car_id: 'car-baleno',
-    generation_id: 'gen-baleno-1',
-    variant_id: 'var-baleno-1-d',
-    model_year: 2015 + idx,
-    fuel_type: 'Diesel',
-    engine_code: 'D13A',
-    transmission: 'Manual',
-    is_active: true,
-  })),
-  ...Array.from({ length: 5 }, (_, idx) => ({
-    id: `cfg-baleno-g2-${2022 + idx}`,
-    car_id: 'car-baleno',
-    generation_id: 'gen-baleno-2',
-    variant_id: 'var-baleno-2-p',
-    model_year: 2022 + idx,
-    fuel_type: 'Petrol',
-    engine_code: 'K12N',
-    transmission: 'Manual',
-    is_active: true,
-  })),
-  ...Array.from({ length: 7 }, (_, idx) => ({
-    id: `cfg-swift-g3-${2018 + idx}`,
-    car_id: 'car-swift',
-    generation_id: 'gen-swift-3',
-    variant_id: 'var-swift-3-p',
-    model_year: 2018 + idx,
-    fuel_type: 'Petrol',
-    engine_code: 'K12N',
-    transmission: 'Manual',
-    is_active: true,
-  })),
-];
-
-export const SEED_PRODUCTS: Product[] = [
-  ...buildResearchedDemoProducts(SEED_CARS, SEED_VARIANTS),
-  {
-    id: 'prod-baleno-specific-oil-filter',
-    name: 'OIL FILTER (BALENO)',
-    slug: 'baleno-k12-genuine-spin-on-oil-filter',
-    description:
-      'Spin-on oil filter calibrated for 1.2L K12M and K12N petrol engines.',
-    internal_sku: 'APH-BALN-16510M68K10',
-    oem_number: '16510M68K10',
-    manufacturer_part_number: '16510M68K10',
-    category_id: 'cat-engine',
-    category_name: 'Engine',
-    category_slug: 'engine',
-    subcategory_id: 'sub-cat-engine-1',
-    subcategory_name: 'Oil Filter',
+  return {
+    id: productId,
+    name: p.product_name,
+    slug: cleanSlug,
+    description: `${p.product_name} (${p.part_type}) — Part No: ${p.part_number}. Compatible models: ${p.listed_models}.`,
+    internal_sku: `MSGP-${p.part_number}`,
+    oem_number: p.part_number,
+    manufacturer_part_number: p.part_number,
+    category_id: p.category_id,
+    category_name: cat?.name || p.part_type,
+    category_slug: cat?.slug || 'engine',
+    subcategory_id: p.subcategory_id,
+    subcategory_name: p.part_type,
     brand: 'Maruti Suzuki Genuine Parts',
-    purchase_price: 120,
-    selling_price: 180,
+    purchase_price: Math.round(p.mrp_inr * 0.72),
+    selling_price: p.mrp_inr,
     discount_percent: 0,
     gst_rate: 18,
-    weight_grams: 240,
-    dimensions_cm: '8 x 8 x 8.5',
-    material: 'Pleated Cellulose & Steel Canister',
-    warranty_info: 'OEM Specification',
+    weight_grams: null,
+    dimensions_cm: null,
+    material: null,
+    warranty_info: 'Genuine Maruti Suzuki Spare Part Specification',
     return_eligible: true,
     return_window_days: 7,
-    product_type: 'Genuine OEM',
-    specifications: { 'Thread Size': '3/4-16 UNF', Engine: '1.2L K12M / K12N Petrol' },
+    product_type: p.part_type,
+    specifications: {
+      'Part Number': p.part_number,
+      'Part Type': p.part_type,
+      'Listed Models': p.listed_models,
+      'Models Count': String(p.models_count),
+      'Variant Matches': String(compatRows.length),
+      'Image Status': p.image_status,
+      'Source URL': p.product_url,
+      ...(p.linked_image_url ? { 'Linked Photo URL': p.linked_image_url } : {}),
+    },
     status: 'active',
-    is_featured: true,
-    is_demo: true,
-    popularity_score: 99,
-    created_at: '2026-02-02T10:00:00Z',
-    images: [{ id: 'img-bal-of', product_id: 'prod-baleno-specific-oil-filter', image_url: '/images/parts/oil-filter.jpg', alt_text: 'Baleno K12 Oil Filter', is_primary: true, sort_order: 1 }],
-    inventory: { id: 'inv-bal-of', product_id: 'prod-baleno-specific-oil-filter', stock_quantity: 24, reserved_quantity: 0, min_stock_level: 5, warehouse_location: 'Main Warehouse', updated_at: '2026-02-02T10:00:00Z' },
-    compatibility: [
-      { id: 'cmp-bal-of-1', product_id: 'prod-baleno-specific-oil-filter', car_id: 'car-baleno', car_name: 'Baleno', car_slug: 'baleno', generation_id: 'gen-baleno-1', generation_name: '1st Gen (2015–2022)', variant_id: null, year_from: 2015, year_to: 2022, fuel_type: 'Petrol', engine_spec: '1.2L K12M', notes: null, is_verified: true },
-      { id: 'cmp-bal-of-2', product_id: 'prod-baleno-specific-oil-filter', car_id: 'car-baleno', car_name: 'Baleno', car_slug: 'baleno', generation_id: 'gen-baleno-2', generation_name: '2nd Gen New Age (2022–Present)', variant_id: null, year_from: 2022, year_to: 2026, fuel_type: 'Petrol', engine_spec: '1.2L K12N', notes: null, is_verified: true },
-    ],
-  },
-  {
-    id: 'prod-baleno-2022-headlight',
-    name: 'HEADLAMP ASSEMBLY, RH LED PROJECTOR (BALENO)',
-    slug: 'new-age-baleno-2022-led-projector-headlamp-rh',
-    description:
-      'Generation-specific 2022+ Baleno headlamp with triple-LED DRL signature and integrated motor.',
-    internal_sku: 'APH-BALN-35120M55T00',
-    oem_number: '35120M55T00',
-    manufacturer_part_number: '35120M55T00',
-    category_id: 'cat-body',
-    category_name: 'Body',
-    category_slug: 'body',
-    subcategory_id: 'sub-cat-body-3',
-    subcategory_name: 'Headlamp Assembly',
-    brand: 'Maruti Suzuki Genuine Parts',
-    purchase_price: 4800,
-    selling_price: 6990,
-    discount_percent: 0,
-    gst_rate: 18,
-    weight_grams: 2800,
-    dimensions_cm: '56 x 32 x 28',
-    material: 'Polycarbonate Lens & ABS Housing',
-    warranty_info: 'OEM Specification',
-    return_eligible: true,
-    return_window_days: 7,
-    product_type: 'Genuine OEM',
-    specifications: { Side: 'Right (Driver)', Generation: '2nd Gen New Age (2022+)' },
-    status: 'active',
-    is_featured: true,
-    is_demo: true,
-    popularity_score: 96,
-    created_at: '2026-02-02T10:00:00Z',
-    images: [{ id: 'img-bal-hl', product_id: 'prod-baleno-2022-headlight', image_url: '/images/parts/headlight-assembly.jpg', alt_text: 'New Age Baleno 2022 Headlight', is_primary: true, sort_order: 1 }],
-    inventory: { id: 'inv-bal-hl', product_id: 'prod-baleno-2022-headlight', stock_quantity: 9, reserved_quantity: 0, min_stock_level: 3, warehouse_location: 'Main Warehouse', updated_at: '2026-02-02T10:00:00Z' },
-    compatibility: [
-      { id: 'cmp-bal-hl', product_id: 'prod-baleno-2022-headlight', car_id: 'car-baleno', car_name: 'Baleno', car_slug: 'baleno', generation_id: 'gen-baleno-2', generation_name: '2nd Gen New Age (2022–Present)', variant_id: null, year_from: 2022, year_to: 2026, fuel_type: 'Petrol', engine_spec: null, notes: null, is_verified: true },
-    ],
-  },
-];
+    is_featured: hasLinkedPhoto || p.models_count >= 4,
+    is_demo: false,
+    popularity_score: Math.min(100, 60 + p.models_count * 5 + (hasLinkedPhoto ? 15 : 0)),
+    created_at: '2026-02-01T10:00:00Z',
+    images,
+    inventory: {
+      id: `inv-${productId}`,
+      product_id: productId,
+      stock_quantity: 20,
+      reserved_quantity: 0,
+      min_stock_level: 5,
+      warehouse_location: 'Main Warehouse',
+      updated_at: '2026-02-01T10:00:00Z',
+    },
+    compatibility: compatRows,
+  };
+});

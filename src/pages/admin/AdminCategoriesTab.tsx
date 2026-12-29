@@ -70,8 +70,8 @@ export function AdminCategoriesTab() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-slate-900">Categories &amp; Subcategories ({categories.length})</h2>
-        <p className="text-xs text-slate-600">All 6 core categories and their subcategories are editable here.</p>
+        <h2 className="text-lg font-bold text-slate-900">Categories ({categories.length})</h2>
+        <p className="text-xs text-slate-600">All Part Type categories imported from update.txt are editable here.</p>
       </div>
 
       {msg && <div className="rounded bg-brand-50 px-3 py-2 text-xs text-brand-800">{msg}</div>}

@@ -25,10 +25,18 @@ export function LazyImage({
     setImgSrc(src);
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0 && imgRef.current.getAttribute('src') === src) {
       setLoaded(true);
-    } else {
-      setLoaded(false);
+      return;
     }
-  }, [src]);
+    setLoaded(false);
+
+    // If an external https image stalls > 2.5s, fall back to local studio image so cards never hang
+    if (src.startsWith('http') && fallbackSrc && src !== fallbackSrc) {
+      const timer = setTimeout(() => {
+        setImgSrc((cur) => (cur === src ? fallbackSrc : cur));
+      }, 2500);
+      return () => clearTimeout(timer);
+    }
+  }, [src, fallbackSrc]);
 
   useEffect(() => {
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
