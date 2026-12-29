@@ -30,7 +30,7 @@ import type {
   WebsiteSettings,
 } from '../types/database';
 
-const STORAGE_KEY = 'autoparts_hub_preview_state_v13';
+const STORAGE_KEY = 'autoparts_hub_preview_state_v14';
 
 export interface PreviewDatabase {
   users: (UserProfile & { passwordHash?: string })[];

@@ -418,7 +418,7 @@ const categoriesOut = Object.keys(PART_TYPE_MAP)
       id: `cat-${slug}`,
       name: pt,
       slug,
-      description: `${count} genuine ${pt} spare part${count === 1 ? '' : 's'} from update.txt.`,
+      description: `Genuine Maruti Suzuki ${pt} spare parts.`,
       image_url: catImage,
       icon_name: info.icon,
       display_order: idx + 1,

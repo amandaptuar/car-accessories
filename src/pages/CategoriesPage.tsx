@@ -78,7 +78,7 @@ export function CategoriesPage() {
                       <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">{cat.name}</h2>
                       <div className="mt-1 flex items-center gap-2">
                         <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                          {count} Parts
+                          {count} {count === 1 ? 'Part' : 'Parts'}
                         </span>
                       </div>
                     </div>

@@ -76,6 +76,9 @@ describe('AutoParts Hub Core Domain Logic', () => {
     assert.ok(db.categories.some((c) => c.name === 'Brake Caliper Grease'));
     assert.ok(db.categories.some((c) => c.name === 'Sliding Pin Set'));
     assert.ok(db.categories.some((c) => c.name === 'Wheel Cylinder Assembly'));
+    for (const c of db.categories) {
+      assert.ok(!(c.description || '').toLowerCase().includes('update.txt'), `Unexpected internal filename in category description: ${c.name}`);
+    }
 
     assert.ok(db.cars.some((c) => c.name === 'A-STAR'));
     assert.ok(db.cars.some((c) => c.name === 'WagonR'));

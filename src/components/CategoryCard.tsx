@@ -124,16 +124,22 @@ export function CategoryCard({ category, to, partCount, subHighlights, isAllCard
           </h3>
           {partCount !== undefined && (
             <span className="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-              {partCount} Parts
+              {partCount} {partCount === 1 ? 'Part' : 'Parts'}
             </span>
           )}
         </div>
 
-        {category.description && (
+        {isAllCard || partCount !== undefined ? (
+          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+            {isAllCard
+              ? category.description
+              : `${partCount} verified ${category.name} ${partCount === 1 ? 'part' : 'parts'} compatible with your selection.`}
+          </p>
+        ) : category.description ? (
           <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
             {category.description}
           </p>
-        )}
+        ) : null}
 
         {subHighlights && subHighlights.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1">
