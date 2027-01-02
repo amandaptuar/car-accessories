@@ -174,11 +174,11 @@ function mapProductRow(row: Record<string, unknown>): Product {
 
 export const dataService = {
   // ---------------- AUTH ----------------
-  async getCurrentUser(): Promise<UserProfile | null> {
+  async getCurrentUser(forceAuthCheck = false): Promise<UserProfile | null> {
     if (!isSupabaseConfigured) {
       return loadCurrentUserLight();
     }
-    if (!hasSupabaseSessionToken()) {
+    if (!forceAuthCheck && !hasSupabaseSessionToken()) {
       return null;
     }
     const supabase = await getSupabase();
@@ -189,7 +189,7 @@ export const dataService = {
       .from('users')
       .select('*, roles(name)')
       .eq('id', sessionData.user.id)
-      .single();
+      .maybeSingle();
     if (!profile) return null;
     return {
       id: profile.id,
@@ -204,10 +204,11 @@ export const dataService = {
   },
 
   async signIn(email: string, password: string): Promise<UserProfile> {
+    const cleanEmail = email.trim();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
-      const user = db.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+      const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail.toLowerCase());
       if (!user || user.passwordHash !== btoa(password)) {
         throw new Error('Invalid email or password.');
       }
@@ -216,15 +217,34 @@ export const dataService = {
       savePreviewDb(db);
       return user;
     }
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
     if (error) throw error;
-    const profile = await this.getCurrentUser();
-    if (!profile) throw new Error('User profile missing.');
+    if (!data.user) throw new Error('Authentication failed.');
+
+    const { data: profile, error: profErr } = await supabase
+      .from('users')
+      .select('*, roles(name)')
+      .eq('id', data.user.id)
+      .maybeSingle();
+
+    if (profErr) throw new Error(profErr.message);
+    if (!profile) {
+      throw new Error('User profile missing in public.users table. Ensure Part 1 SQL trigger & user row exist.');
+    }
     if (!profile.is_active) {
       await supabase.auth.signOut();
       throw new Error('Account is deactivated. Contact support.');
     }
-    return profile;
+    return {
+      id: profile.id,
+      role_id: profile.role_id,
+      role_name: (profile.roles as { name: UserProfile['role_name'] })?.name || 'customer',
+      full_name: profile.full_name,
+      email: profile.email,
+      phone: profile.phone,
+      is_active: profile.is_active,
+      created_at: profile.created_at,
+    };
   },
 
   async signUp(fullName: string, email: string, password: string, phone: string): Promise<UserProfile> {
@@ -256,35 +276,11 @@ export const dataService = {
       options: { data: { full_name: fullName.trim(), phone: phone.trim() } },
     });
     if (error) throw error;
-    const profile = await this.getCurrentUser();
+    const profile = await this.getCurrentUser(true);
     if (!profile) {
       throw new Error('Registration succeeded. Please verify your email if confirmation is enabled.');
     }
     return profile;
-  },
-
-  async initLocalPreviewAdminSession(email: string, fullName: string): Promise<UserProfile> {
-    if (isSupabaseConfigured) {
-      throw new Error('Preview admin session is only available when Supabase env vars are not configured.');
-    }
-    const db = await loadPreviewDb();
-    let admin = db.users.find((u) => u.role_name === 'super_admin');
-    if (!admin) {
-      admin = {
-        id: newId('adm'),
-        role_id: 3,
-        role_name: 'super_admin',
-        full_name: fullName.trim() || 'Store Administrator',
-        email: email.trim().toLowerCase() || 'admin@autopartshub.in',
-        phone: null,
-        is_active: true,
-        created_at: new Date().toISOString(),
-      };
-      db.users.push(admin);
-    }
-    db.currentUserId = admin.id;
-    savePreviewDb(db);
-    return admin;
   },
 
   async signOut(): Promise<void> {

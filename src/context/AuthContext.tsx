@@ -10,7 +10,6 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<UserProfile>;
   signUp: (fullName: string, email: string, password: string, phone: string) => Promise<UserProfile>;
-  initPreviewAdmin: (email: string, fullName: string) => Promise<UserProfile>;
   signOut: () => Promise<void>;
 }
 
@@ -63,12 +62,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return profile;
   };
 
-  const initPreviewAdmin = async (email: string, fullName: string) => {
-    const profile = await dataService.initLocalPreviewAdminSession(email, fullName);
-    setUser(profile);
-    return profile;
-  };
-
   const signOut = async () => {
     await dataService.signOut();
     setUser(null);
@@ -78,7 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, isAdmin, refreshUser, signIn, signUp, initPreviewAdmin, signOut }}
+      value={{ user, loading, isAdmin, refreshUser, signIn, signUp, signOut }}
     >
       {children}
     </AuthContext.Provider>
