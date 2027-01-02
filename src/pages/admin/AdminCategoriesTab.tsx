@@ -71,7 +71,7 @@ export function AdminCategoriesTab() {
     <div className="space-y-6">
       <div>
         <h2 className="text-lg font-bold text-slate-900">Categories ({categories.length})</h2>
-        <p className="text-xs text-slate-600">All Part Type categories imported from update.txt are editable here.</p>
+        <p className="text-xs text-slate-600">All Maruti Suzuki spare part categories are editable here.</p>
       </div>
 
       {msg && <div className="rounded bg-brand-50 px-3 py-2 text-xs text-brand-800">{msg}</div>}

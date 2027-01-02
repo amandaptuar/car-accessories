@@ -69,10 +69,9 @@ export function ProductDetailsPage() {
     let active = true;
     setLoading(true);
     dataService
-      .getProducts()
-      .then(async (all) => {
+      .getProductBySlug(productSlug)
+      .then(async (found) => {
         if (!active) return;
-        const found = all.find((p) => p.slug === productSlug) || null;
         setProduct(found);
         setSelectedImageIdx(0);
         setCompatModelFilter('ALL');
@@ -81,18 +80,17 @@ export function ProductDetailsPage() {
         setReviewStatus(null);
         if (found) {
           recordProductView(found.id);
-          setRelated(
-            all.filter((p) => p.id !== found.id && p.category_id === found.category_id).slice(0, 4)
-          );
-          setRecentProducts(
-            recentIdsRef.current
-              .filter((id) => id !== found.id)
-              .map((id) => all.find((p) => p.id === id))
-              .filter((x): x is Product => Boolean(x))
-              .slice(0, 4)
-          );
-          const revs = await dataService.getProductReviews(found.id);
-          if (active) setReviews(revs);
+          const recentIds = recentIdsRef.current.filter((id) => id !== found.id).slice(0, 4);
+          const [rel, rec, revs] = await Promise.all([
+            dataService.getRelatedProducts(found.category_id, found.id, 4),
+            dataService.getProductsByIds(recentIds),
+            dataService.getProductReviews(found.id),
+          ]);
+          if (active) {
+            setRelated(rel);
+            setRecentProducts(rec);
+            setReviews(revs);
+          }
         }
       })
       .finally(() => {

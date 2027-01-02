@@ -179,7 +179,7 @@ export function AdminCarsTab() {
           <input required placeholder="Car Name (e.g. Baleno)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value, slug: editing ? form.slug : slugify(e.target.value) })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
           <input required placeholder="Slug (e.g. baleno)" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
           <select value={form.body_type} onChange={(e) => setForm({ ...form, body_type: e.target.value })} className="h-9 rounded border border-slate-300 px-2.5 text-xs">
-            {['Hatchback', 'Sedan', 'Compact SUV', 'SUV', 'MPV', 'Van', 'Utility'].map((b) => (
+            {['Hatchback', 'Sedan', 'Compact SUV', 'SUV', 'MPV', 'Van', 'Utility', 'Commercial'].map((b) => (
               <option key={b} value={b}>{b}</option>
             ))}
           </select>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { dataService } from '../services/dataService';
-import { SHEET_CAR_FUELS } from '../data/lightCatalog';
+import { SEED_CARS, SHEET_CAR_FUELS } from '../data/lightCatalog';
 import { SeoHead } from '../components/SeoHead';
 import { CarCard } from '../components/CarCard';
 import { CarGridSkeleton } from '../components/Skeletons';
@@ -9,17 +9,20 @@ import type { Car } from '../types/database';
 const CARS_BATCH_SIZE = 8;
 
 export function AllCarsPage() {
-  const [cars, setCars] = useState<Car[]>([]);
+  const [cars, setCars] = useState<Car[]>(() => SEED_CARS);
   const [search, setSearch] = useState('');
   const [fuelFilter, setFuelFilter] = useState('All');
   const [visibleLimit, setVisibleLimit] = useState(CARS_BATCH_SIZE);
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false);
 
   useEffect(() => {
-    dataService
-      .getCars()
-      .then(setCars)
-      .finally(() => setLoading(false));
+    let active = true;
+    dataService.getCars().then((res) => {
+      if (active && res.length > 0) setCars(res);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filtered = useMemo(() => {

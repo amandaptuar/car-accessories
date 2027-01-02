@@ -345,7 +345,7 @@ CREATE TABLE IF NOT EXISTS public.admin_activity_logs (
 CREATE TABLE IF NOT EXISTS public.website_settings (
   id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   site_name TEXT NOT NULL DEFAULT 'AutoParts Hub',
-  tagline TEXT NOT NULL DEFAULT 'Maruti Suzuki Genuine-Grade Spare Parts Marketplace',
+  tagline TEXT NOT NULL DEFAULT 'Maruti Suzuki Genuine Spare Parts Marketplace',
   logo_url TEXT DEFAULT '',
   favicon_url TEXT DEFAULT '',
   support_phone TEXT NOT NULL DEFAULT '+91 1800-000-0000',
@@ -360,12 +360,27 @@ CREATE TABLE IF NOT EXISTS public.website_settings (
   razorpay_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   return_policy_days INT NOT NULL DEFAULT 7,
   homepage_hero_title TEXT NOT NULL DEFAULT 'Find the Right Spare Part for Your Car',
-  homepage_hero_subtitle TEXT NOT NULL DEFAULT 'Select your Maruti Suzuki car, generation, and variant to browse strictly verified compatible spare parts.',
-  footer_note TEXT NOT NULL DEFAULT 'Independent Maruti Suzuki compatible spare parts marketplace. Brand names and OEM part numbers are used strictly for compatibility identification.',
+  homepage_hero_subtitle TEXT NOT NULL DEFAULT 'Select your car model, year, and variant to browse verified spare parts.',
+  footer_note TEXT NOT NULL DEFAULT 'AutoParts Hub — Complete spare parts data mapped by car model, part type, year, and variant.',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 21. Customer Product Reviews
+CREATE TABLE IF NOT EXISTS public.reviews (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id UUID NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  user_name TEXT NOT NULL DEFAULT 'Verified Customer',
+  rating INT NOT NULL CHECK (rating >= 1 AND rating <= 5),
+  title TEXT NOT NULL DEFAULT '',
+  comment TEXT NOT NULL,
+  is_verified_purchase BOOLEAN NOT NULL DEFAULT FALSE,
+  is_approved BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Indexes
+CREATE INDEX IF NOT EXISTS idx_reviews_prod ON public.reviews(product_id);
 CREATE INDEX IF NOT EXISTS idx_cars_slug ON public.cars(slug);
 CREATE INDEX IF NOT EXISTS idx_cars_order ON public.cars(display_order);
 CREATE INDEX IF NOT EXISTS idx_car_generations_car ON public.car_generations(car_id);

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { dataService } from '../services/dataService';
-import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
+import { getSupabase, hasSupabaseSessionToken, isSupabaseConfigured } from '../lib/supabase';
 import type { UserProfile } from '../types/database';
 
 interface AuthContextValue {
@@ -20,7 +20,7 @@ const ADMIN_ROLES = new Set(['admin', 'super_admin', 'inventory_manager', 'order
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !isSupabaseConfigured || hasSupabaseSessionToken());
 
   const refreshUser = useCallback(async () => {
     try {
@@ -34,8 +34,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshUser();
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured || hasSupabaseSessionToken()) {
+      refreshUser();
+    }
+    if (!isSupabaseConfigured || !hasSupabaseSessionToken()) return;
     let unsub: (() => void) | undefined;
     getSupabase().then((sb) => {
       if (!sb) return;

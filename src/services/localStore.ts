@@ -154,7 +154,25 @@ function buildDelta(db: PreviewDatabase): PersistedPreviewDelta {
   for (const p of db.products) {
     currentIds.add(p.id);
     const seed = seedMap.get(p.id);
-    if (!seed) {
+    const isModifiedSeed =
+      seed &&
+      (p.name !== seed.name ||
+        p.slug !== seed.slug ||
+        p.description !== seed.description ||
+        p.internal_sku !== seed.internal_sku ||
+        p.oem_number !== seed.oem_number ||
+        p.category_id !== seed.category_id ||
+        p.brand !== seed.brand ||
+        p.purchase_price !== seed.purchase_price ||
+        p.selling_price !== seed.selling_price ||
+        p.discount_percent !== seed.discount_percent ||
+        p.gst_rate !== seed.gst_rate ||
+        p.status !== seed.status ||
+        p.is_featured !== seed.is_featured ||
+        p.images !== seed.images ||
+        p.compatibility !== seed.compatibility);
+
+    if (!seed || isModifiedSeed) {
       customProducts.push(p);
     } else if (
       p.inventory.stock_quantity !== seed.inventory.stock_quantity ||

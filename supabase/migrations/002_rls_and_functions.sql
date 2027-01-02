@@ -78,41 +78,80 @@ ALTER TABLE public.shipping_rules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.support_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_activity_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.website_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
 
 -- Public catalogue read policies
+DROP POLICY IF EXISTS "Public read active cars" ON public.cars;
 CREATE POLICY "Public read active cars" ON public.cars FOR SELECT USING (is_active = TRUE OR public.is_admin());
+DROP POLICY IF EXISTS "Public read generations" ON public.car_generations;
 CREATE POLICY "Public read generations" ON public.car_generations FOR SELECT USING (is_active = TRUE OR public.is_admin());
+DROP POLICY IF EXISTS "Public read variants" ON public.car_variants;
 CREATE POLICY "Public read variants" ON public.car_variants FOR SELECT USING (is_active = TRUE OR public.is_admin());
+DROP POLICY IF EXISTS "Public read configurations" ON public.vehicle_configurations;
 CREATE POLICY "Public read configurations" ON public.vehicle_configurations FOR SELECT USING (is_active = TRUE OR public.is_admin());
+DROP POLICY IF EXISTS "Public read categories" ON public.categories;
 CREATE POLICY "Public read categories" ON public.categories FOR SELECT USING (is_active = TRUE OR public.is_admin());
+DROP POLICY IF EXISTS "Public read subcategories" ON public.subcategories;
 CREATE POLICY "Public read subcategories" ON public.subcategories FOR SELECT USING (is_active = TRUE OR public.is_admin());
+DROP POLICY IF EXISTS "Public read active products" ON public.products;
 CREATE POLICY "Public read active products" ON public.products FOR SELECT USING (status = 'active' OR public.is_admin());
+DROP POLICY IF EXISTS "Public read product images" ON public.product_images;
 CREATE POLICY "Public read product images" ON public.product_images FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Public read compatibility" ON public.product_compatibility;
 CREATE POLICY "Public read compatibility" ON public.product_compatibility FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Public read inventory availability" ON public.inventory;
 CREATE POLICY "Public read inventory availability" ON public.inventory FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Public read website settings" ON public.website_settings;
 CREATE POLICY "Public read website settings" ON public.website_settings FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Public read shipping rules" ON public.shipping_rules;
 CREATE POLICY "Public read shipping rules" ON public.shipping_rules FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Public read roles" ON public.roles;
 CREATE POLICY "Public read roles" ON public.roles FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Public read approved reviews" ON public.reviews;
+CREATE POLICY "Public read approved reviews" ON public.reviews FOR SELECT USING (is_approved = TRUE OR public.is_admin());
 
 -- Admin full management policies for Cars, Categories, Products, Inventory & Settings
+DROP POLICY IF EXISTS "Admin manage cars" ON public.cars;
 CREATE POLICY "Admin manage cars" ON public.cars FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage generations" ON public.car_generations;
 CREATE POLICY "Admin manage generations" ON public.car_generations FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage variants" ON public.car_variants;
 CREATE POLICY "Admin manage variants" ON public.car_variants FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage configurations" ON public.vehicle_configurations;
 CREATE POLICY "Admin manage configurations" ON public.vehicle_configurations FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage categories" ON public.categories;
 CREATE POLICY "Admin manage categories" ON public.categories FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage subcategories" ON public.subcategories;
 CREATE POLICY "Admin manage subcategories" ON public.subcategories FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage products" ON public.products;
 CREATE POLICY "Admin manage products" ON public.products FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage product images" ON public.product_images;
 CREATE POLICY "Admin manage product images" ON public.product_images FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage compatibility" ON public.product_compatibility;
 CREATE POLICY "Admin manage compatibility" ON public.product_compatibility FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage inventory" ON public.inventory;
 CREATE POLICY "Admin manage inventory" ON public.inventory FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage inventory transactions" ON public.inventory_transactions;
 CREATE POLICY "Admin manage inventory transactions" ON public.inventory_transactions FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage coupons" ON public.coupons;
 CREATE POLICY "Admin manage coupons" ON public.coupons FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage shipping rules" ON public.shipping_rules;
 CREATE POLICY "Admin manage shipping rules" ON public.shipping_rules FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage website settings" ON public.website_settings;
 CREATE POLICY "Admin manage website settings" ON public.website_settings FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin manage activity logs" ON public.admin_activity_logs;
 CREATE POLICY "Admin manage activity logs" ON public.admin_activity_logs FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Anyone can submit review" ON public.reviews;
+CREATE POLICY "Anyone can submit review" ON public.reviews FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Admin manage reviews" ON public.reviews;
+CREATE POLICY "Admin manage reviews" ON public.reviews FOR UPDATE USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Admin delete reviews" ON public.reviews;
+CREATE POLICY "Admin delete reviews" ON public.reviews FOR DELETE USING (public.is_admin());
 
 -- User profile policies (prevent privilege escalation on role_id)
+DROP POLICY IF EXISTS "Users read own profile or admin" ON public.users;
 CREATE POLICY "Users read own profile or admin" ON public.users FOR SELECT USING (auth.uid() = id OR public.is_admin());
+DROP POLICY IF EXISTS "Users update own profile safe" ON public.users;
 CREATE POLICY "Users update own profile safe" ON public.users FOR UPDATE
   USING (auth.uid() = id OR public.is_admin())
   WITH CHECK (
@@ -122,19 +161,29 @@ CREATE POLICY "Users update own profile safe" ON public.users FOR UPDATE
   );
 
 -- Orders, Items, History, Returns, Shipments, Support Requests
+DROP POLICY IF EXISTS "Users read own orders or admin" ON public.orders;
 CREATE POLICY "Users read own orders or admin" ON public.orders FOR SELECT USING (auth.uid() = user_id OR public.is_admin());
+DROP POLICY IF EXISTS "Admin manage orders" ON public.orders;
 CREATE POLICY "Admin manage orders" ON public.orders FOR UPDATE USING (public.is_admin()) WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "Users read own order items or admin" ON public.order_items;
 CREATE POLICY "Users read own order items or admin" ON public.order_items FOR SELECT
   USING (EXISTS (SELECT 1 FROM public.orders o WHERE o.id = order_id AND (o.user_id = auth.uid() OR public.is_admin())));
+DROP POLICY IF EXISTS "Users read own order history or admin" ON public.order_status_history;
 CREATE POLICY "Users read own order history or admin" ON public.order_status_history FOR SELECT
   USING (EXISTS (SELECT 1 FROM public.orders o WHERE o.id = order_id AND (o.user_id = auth.uid() OR public.is_admin())));
+DROP POLICY IF EXISTS "Users manage own returns or admin" ON public.returns;
 CREATE POLICY "Users manage own returns or admin" ON public.returns FOR ALL USING (auth.uid() = user_id OR public.is_admin()) WITH CHECK (auth.uid() = user_id OR public.is_admin());
+DROP POLICY IF EXISTS "Users read own shipments or admin" ON public.shipments;
 CREATE POLICY "Users read own shipments or admin" ON public.shipments FOR SELECT
   USING (EXISTS (SELECT 1 FROM public.orders o WHERE o.id = order_id AND (o.user_id = auth.uid() OR public.is_admin())));
+DROP POLICY IF EXISTS "Admin manage shipments" ON public.shipments;
 CREATE POLICY "Admin manage shipments" ON public.shipments FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
 
+DROP POLICY IF EXISTS "Anyone can create support request" ON public.support_requests;
 CREATE POLICY "Anyone can create support request" ON public.support_requests FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Users read own or admin manages support" ON public.support_requests;
 CREATE POLICY "Users read own or admin manages support" ON public.support_requests FOR SELECT USING (auth.uid() = user_id OR public.is_admin());
+DROP POLICY IF EXISTS "Admin update support" ON public.support_requests;
 CREATE POLICY "Admin update support" ON public.support_requests FOR UPDATE USING (public.is_admin()) WITH CHECK (public.is_admin());
 
 -- ============================================================================
@@ -277,6 +326,7 @@ DECLARE
   v_user_id UUID := auth.uid();
   v_settings public.website_settings%ROWTYPE;
   v_rule public.shipping_rules%ROWTYPE;
+  v_has_rule BOOLEAN := FALSE;
   v_pin TEXT := COALESCE(p_shipping_address->>'pin_code', '');
   v_item JSONB;
   v_product RECORD;
@@ -315,7 +365,8 @@ BEGIN
   ORDER BY CASE WHEN pin_prefix = 'DEFAULT' THEN 0 ELSE LENGTH(pin_prefix) END DESC
   LIMIT 1;
 
-  IF FOUND THEN
+  v_has_rule := FOUND;
+  IF v_has_rule THEN
     IF NOT v_rule.is_serviceable THEN
       RAISE EXCEPTION 'Delivery is currently unserviceable for PIN code %', v_pin;
     END IF;
@@ -369,7 +420,7 @@ BEGIN
   END IF;
 
   -- Shipping charge
-  IF FOUND THEN
+  IF v_has_rule THEN
     IF (v_subtotal - v_discount) >= v_rule.free_shipping_threshold THEN
       v_shipping := 0;
     ELSE

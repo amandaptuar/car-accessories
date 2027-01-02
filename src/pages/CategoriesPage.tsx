@@ -2,26 +2,32 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { dataService } from '../services/dataService';
+import { SEED_CATEGORIES } from '../data/lightCatalog';
 import { SeoHead } from '../components/SeoHead';
 import { CategoryGridSkeleton } from '../components/Skeletons';
 import { LazyImage } from '../components/LazyImage';
-import type { Category, Product } from '../types/database';
+import type { Category } from '../types/database';
 
 const CAT_BATCH = 12;
 
 export function CategoriesPage() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>(() => SEED_CATEGORIES);
+  const [catCounts, setCatCounts] = useState<Record<string, number>>({});
+  const [totalParts, setTotalParts] = useState<number>(339);
   const [visibleLimit, setVisibleLimit] = useState(CAT_BATCH);
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false);
 
   useEffect(() => {
-    Promise.all([dataService.getCategories(), dataService.getProducts()])
-      .then(([catRes, prodRes]) => {
-        setCategories(catRes.categories);
-        setProducts(prodRes);
-      })
-      .finally(() => setLoading(false));
+    let active = true;
+    Promise.all([dataService.getCategories(), dataService.getCategoryCounts()]).then(([catRes, countRes]) => {
+      if (!active) return;
+      if (catRes.categories.length > 0) setCategories(catRes.categories);
+      setCatCounts(countRes.counts);
+      setTotalParts(countRes.total);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -48,7 +54,7 @@ export function CategoriesPage() {
           to="/categories/all"
           className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
         >
-          View All {products.length} Parts <ArrowRight className="h-3.5 w-3.5" />
+          View All {totalParts} Parts <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </div>
 
@@ -60,7 +66,7 @@ export function CategoriesPage() {
         <>
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {categories.slice(0, visibleLimit).map((cat) => {
-              const count = products.filter((p) => p.category_id === cat.id).length;
+              const count = catCounts[cat.id];
               return (
                 <div
                   key={cat.id}
@@ -78,7 +84,7 @@ export function CategoriesPage() {
                       <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">{cat.name}</h2>
                       <div className="mt-1 flex items-center gap-2">
                         <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                          {count} {count === 1 ? 'Part' : 'Parts'}
+                          {count !== undefined ? `${count} ${count === 1 ? 'Part' : 'Parts'}` : 'View Parts'}
                         </span>
                       </div>
                     </div>

@@ -14,6 +14,7 @@ interface StoreContextValue {
   cartEntries: CartEntry[];
   cartProducts: { product: Product; quantity: number }[];
   cartCount: number;
+  cartLoading: boolean;
   appliedCoupon: Coupon | null;
   setAppliedCoupon: (coupon: Coupon | null) => void;
   addToCart: (product: Product, qty?: number) => { ok: boolean; error?: string };
@@ -50,6 +51,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return [];
     }
   });
+  const [cartLoading, setCartLoading] = useState<boolean>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
+      return Array.isArray(saved) && saved.length > 0;
+    } catch {
+      return false;
+    }
+  });
 
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
     try {
@@ -76,13 +85,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   });
 
   const loadProductsIntoCache = useCallback(async () => {
-    const prods = await dataService.getProducts({ includeAllStatuses: false });
-    loadedFullCatalogRef.current = true;
-    setProductMap((prev) => {
-      const next = new Map(prev);
-      for (const p of prods) next.set(p.id, p);
-      return next;
-    });
+    try {
+      const ids = Array.from(new Set(cartEntriesRef.current.map((c) => c.productId)));
+      if (ids.length === 0) return;
+      const prods = await dataService.getProductsByIds(ids);
+      loadedFullCatalogRef.current = true;
+      setProductMap((prev) => {
+        const next = new Map(prev);
+        for (const p of prods) next.set(p.id, p);
+        return next;
+      });
+    } finally {
+      setCartLoading(false);
+    }
   }, []);
 
   const refreshSettings = useCallback(async () => {
@@ -227,6 +242,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       cartEntries,
       cartProducts,
       cartCount,
+      cartLoading,
       appliedCoupon,
       setAppliedCoupon,
       addToCart,
@@ -247,6 +263,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       cartEntries,
       cartProducts,
       cartCount,
+      cartLoading,
       appliedCoupon,
       addToCart,
       updateCartQty,

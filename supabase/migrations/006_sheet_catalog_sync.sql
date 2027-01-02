@@ -1495,7 +1495,8 @@ FROM public.products p
 WHERE p.internal_sku LIKE 'MSGP-%'
   AND NOT EXISTS (SELECT 1 FROM public.inventory inv WHERE inv.product_id = p.id);
 
--- 5. Replace exact Year & Variant Compatibility for imported MSGP parts (6,735 records)
+-- 5. Replace exact Year & Variant Compatibility for imported MSGP parts (6735 records)
+-- Replace exact Year & Variant Compatibility for imported MSGP parts
 DELETE FROM public.product_compatibility WHERE product_id IN (SELECT id FROM public.products WHERE internal_sku LIKE 'MSGP-%');
 WITH yv_data(sku, car_slug, variant_name, year_from, year_to, fuel_type, notes) AS (
   VALUES
@@ -8248,4 +8249,10 @@ SELECT
   TRUE
 FROM yv_data yv
 JOIN public.products p ON p.internal_sku = yv.sku
-JOIN public.cars c ON c.slug = yv.car_slug;
+JOIN public.cars c ON c.slug = yv.car_slug
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.product_compatibility ex
+  WHERE ex.product_id = p.id
+    AND ex.car_id = c.id
+    AND COALESCE(ex.notes, '') = COALESCE(yv.notes, '')
+);

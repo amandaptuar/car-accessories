@@ -13,6 +13,7 @@ export function CartPage() {
   const {
     settings,
     cartProducts,
+    cartLoading,
     appliedCoupon,
     setAppliedCoupon,
     updateCartQty,
@@ -50,7 +51,13 @@ export function CartPage() {
 
       <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">Shopping Cart</h1>
 
-      {cartProducts.length === 0 ? (
+      {cartLoading ? (
+        <div className="mt-6 space-y-3">
+          {[1, 2].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white" />
+          ))}
+        </div>
+      ) : cartProducts.length === 0 ? (
         <div className="mt-6 rounded-xl border border-slate-200 bg-white p-12 text-center shadow-sm">
           <ShoppingBag className="mx-auto h-10 w-10 text-slate-400" />
           <h2 className="mt-3 text-lg font-semibold text-slate-900">Your cart is empty</h2>

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Banknote, CheckCircle2, RotateCcw, Truck } from 'lucide-react';
 import { dataService } from '../services/dataService';
-import { SHEET_CAR_FUELS } from '../data/lightCatalog';
+import { SEED_CARS, SHEET_CAR_FUELS } from '../data/lightCatalog';
 import { useStore } from '../context/StoreContext';
 import { SeoHead } from '../components/SeoHead';
 import { GlobalSearchBar } from '../components/GlobalSearchBar';
@@ -14,21 +14,16 @@ const CARS_PAGE_SIZE = 6;
 
 export function HomePage() {
   const { settings } = useStore();
-  const [cars, setCars] = useState<Car[]>([]);
+  const [cars, setCars] = useState<Car[]>(() => SEED_CARS);
   const [fuelFilter, setFuelFilter] = useState<string>('All');
   const [visibleCount, setVisibleCount] = useState(CARS_PAGE_SIZE);
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false);
 
   useEffect(() => {
     let active = true;
-    dataService
-      .getCars()
-      .then((carsRes) => {
-        if (active) setCars(carsRes);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    dataService.getCars().then((carsRes) => {
+      if (active && carsRes.length > 0) setCars(carsRes);
+    });
     return () => {
       active = false;
     };

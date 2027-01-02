@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
+  BarChart3,
   Boxes,
   Car as CarIcon,
   ExternalLink,
@@ -8,12 +9,15 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Package,
+  Settings,
   ShoppingBag,
   Tag,
   X,
 } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import { formatINR } from '../../lib/pricing';
+import { computeSalesSummary } from '../../lib/salesAnalytics';
 import { useAuth } from '../../context/AuthContext';
 import { SeoHead } from '../../components/SeoHead';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -21,21 +25,27 @@ import { AdminCarsTab } from './AdminCarsTab';
 import { AdminCategoriesTab } from './AdminCategoriesTab';
 import { AdminInventoryTab } from './AdminInventoryTab';
 import { AdminOrdersTab } from './AdminOrdersTab';
+import { AdminProductsTab } from './AdminProductsTab';
 import { AdminMarketingShippingTab } from './AdminMarketingShippingTab';
+import { AdminReportsSettingsTab } from './AdminReportsSettingsTab';
 import type { Category, Order, Product } from '../../types/database';
 
 type AdminTab =
   | 'overview'
+  | 'reports'
   | 'orders'
   | 'inventory'
+  | 'products'
   | 'cars'
   | 'categories'
-  | 'marketing';
+  | 'marketing'
+  | 'settings';
 
 export function AdminDashboardPage() {
   const { user, loading, isAdmin, signOut } = useAuth();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [showAllCats, setShowAllCats] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -45,13 +55,15 @@ export function AdminDashboardPage() {
     Promise.all([
       dataService.getAllOrdersAdmin(),
       dataService.getProducts({ includeAllStatuses: true }),
-      dataService.getCategories(),
+      dataService.getCategories(true),
     ]).then(([o, p, cRes]) => {
       setOrders(o);
       setProducts(p);
       setCategories(cRes.categories);
     });
   }, [isAdmin, tab]);
+
+  const sales = useMemo(() => computeSalesSummary(orders, products), [orders, products]);
 
   if (loading) {
     return <div className="p-10 text-center text-sm text-slate-500">Verifying administrator permissions...</div>;
@@ -61,9 +73,6 @@ export function AdminDashboardPage() {
     return <Navigate to="/admin/login" replace />;
   }
 
-  const totalRevenue = orders
-    .filter((o) => !['Cancelled', 'Refunded'].includes(o.order_status))
-    .reduce((sum, o) => sum + Number(o.total_amount), 0);
   const pendingOrders = orders.filter((o) =>
     ['Order Placed', 'Payment Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery'].includes(o.order_status)
   ).length;
@@ -80,9 +89,10 @@ export function AdminDashboardPage() {
     items: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number; badgeTone?: 'blue' | 'amber' }[];
   }[] = [
     {
-      group: 'Operations',
+      group: 'Operations & Sales',
       items: [
         { id: 'overview', label: 'Dashboard Overview', icon: <LayoutDashboard className="h-4 w-4" /> },
+        { id: 'reports', label: 'Sales & What Sold', icon: <BarChart3 className="h-4 w-4" /> },
         {
           id: 'orders',
           label: 'Orders & Returns',
@@ -100,16 +110,18 @@ export function AdminDashboardPage() {
       ],
     },
     {
-      group: 'Catalog & Fitment',
+      group: 'Catalog & Products',
       items: [
+        { id: 'products', label: 'Products (Edit & Add)', icon: <Package className="h-4 w-4" /> },
         { id: 'cars', label: 'Maruti Cars & Variants', icon: <CarIcon className="h-4 w-4" /> },
         { id: 'categories', label: 'Categories', icon: <FolderTree className="h-4 w-4" /> },
       ],
     },
     {
-      group: 'Customers & Store',
+      group: 'Store Setup',
       items: [
         { id: 'marketing', label: 'Coupons & Shipping', icon: <Tag className="h-4 w-4" /> },
+        { id: 'settings', label: 'Store Settings', icon: <Settings className="h-4 w-4" /> },
       ],
     },
   ];
@@ -216,16 +228,16 @@ export function AdminDashboardPage() {
     </div>
   );
 
+  const visibleCats = showAllCats ? categories : categories.slice(0, 14);
+
   return (
     <div className="min-h-screen bg-[#f1f5f9] text-slate-900 lg:flex">
       <SeoHead title={`${activeTitle} — AutoParts Hub Admin`} description="Store administration console" canonicalPath="/admin" noIndex />
 
-      {/* Desktop Fixed Sidebar */}
       <aside className="no-print hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:block lg:w-64">
         {SidebarContent}
       </aside>
 
-      {/* Mobile Sidebar Drawer */}
       {mobileSidebarOpen && (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-slate-900/60" onClick={() => setMobileSidebarOpen(false)} />
@@ -233,9 +245,7 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Main Content Shell */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
-        {/* Top Admin Header */}
         <header className="no-print sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6">
           <div className="flex items-center gap-3">
             <button
@@ -249,7 +259,7 @@ export function AdminDashboardPage() {
             <div>
               <h1 className="text-base font-bold text-slate-900 sm:text-lg">{activeTitle}</h1>
               <p className="hidden text-[11px] text-slate-500 sm:block">
-                Maruti Suzuki Parts Operations • Cash on Delivery Active
+                Maruti Suzuki Parts Store • Live Sales, Orders &amp; Product Management
               </p>
             </div>
           </div>
@@ -257,10 +267,17 @@ export function AdminDashboardPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => selectTab('inventory')}
+              onClick={() => selectTab('products')}
               className="hidden rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-blue-700 sm:inline-flex sm:items-center sm:gap-1.5"
             >
-              <Boxes className="h-3.5 w-3.5 text-blue-700" /> Quick Stock Check
+              <Package className="h-3.5 w-3.5 text-blue-700" /> Edit Products
+            </button>
+            <button
+              type="button"
+              onClick={() => selectTab('reports')}
+              className="hidden rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:text-blue-700 sm:inline-flex sm:items-center sm:gap-1.5"
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-blue-700" /> Sales
             </button>
             <button
               type="button"
@@ -276,14 +293,14 @@ export function AdminDashboardPage() {
         <main className="flex-1 p-4 sm:p-6">
           {tab === 'overview' && (
             <div className="space-y-6">
-              {/* Primary KPI Strip */}
+              {/* Primary Sales & Operations KPIs */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {[
-                  { label: 'Total Revenue', val: formatINR(totalRevenue), tone: 'text-slate-900' },
-                  { label: 'Total Orders', val: orders.length, tone: 'text-slate-900' },
-                  { label: 'Pending Dispatch', val: pendingOrders, tone: 'text-blue-700' },
-                  { label: 'Delivered', val: completedOrders, tone: 'text-emerald-700' },
-                  { label: 'Active Parts', val: activeProducts, tone: 'text-slate-900' },
+                  { label: 'Total Sales', val: formatINR(sales.totalRevenue), tone: 'text-emerald-700' },
+                  { label: "Today's Sales", val: formatINR(sales.todayRevenue), tone: 'text-slate-900' },
+                  { label: '30-Day Sales', val: formatINR(sales.monthRevenue), tone: 'text-slate-900' },
+                  { label: 'Units Sold', val: sales.totalUnitsSold, tone: 'text-blue-700' },
+                  { label: 'Pending / Delivered', val: `${pendingOrders} / ${completedOrders}`, tone: 'text-slate-900' },
                   { label: 'Low / Out of Stock', val: `${lowStockProducts} / ${outOfStockProducts}`, tone: 'text-amber-700' },
                 ].map((kpi) => (
                   <div key={kpi.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -293,54 +310,66 @@ export function AdminDashboardPage() {
                 ))}
               </div>
 
-              {/* Category Availability Snapshot */}
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900">Category-Wise Part Availability</h2>
-                    <p className="text-xs text-slate-500">Live inventory distribution across all 14 spare part divisions.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectTab('inventory')}
-                    className="text-xs font-semibold text-blue-700 hover:underline"
-                  >
-                    Open Full Inventory Filter →
-                  </button>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-                  {categories.map((cat) => {
-                    const catProds = products.filter((p) => p.category_id === cat.id);
-                    const inStock = catProds.filter((p) => p.inventory.stock_quantity > 0).length;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => selectTab('inventory')}
-                        className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-blue-600 hover:bg-blue-50/40"
-                      >
-                        <div className="truncate text-xs font-bold text-slate-900">{cat.name}</div>
-                        <div className="mt-1 text-[11px] text-slate-600">
-                          <span className="font-semibold text-emerald-700">{inStock}</span> / {catProds.length} ready
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
+              {/* What Sold (Sold Spare Parts Summary) + Recent Orders */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                {/* Recent Orders */}
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-8">
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-slate-900">Recent Orders</h2>
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">What Sold (Top Parts Sold)</h2>
+                      <p className="text-[11px] text-slate-500">Itemized breakdown from live customer orders.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => selectTab('reports')}
+                      className="text-xs font-semibold text-blue-700 hover:underline"
+                    >
+                      Full Sales Report →
+                    </button>
+                  </div>
+
+                  {sales.soldParts.length === 0 ? (
+                    <p className="mt-4 rounded-lg bg-slate-50 p-4 text-xs text-slate-500">
+                      No parts sold yet. As soon as customers complete checkout, every sold part and quantity appears here.
+                    </p>
+                  ) : (
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 text-slate-500">
+                          <tr>
+                            <th className="py-2 pr-3">Part</th>
+                            <th className="py-2 pr-3">Part No.</th>
+                            <th className="py-2 pr-3">Qty</th>
+                            <th className="py-2 text-right">Sales</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {sales.soldParts.slice(0, 8).map((s) => (
+                            <tr key={s.key} className="hover:bg-slate-50">
+                              <td className="py-2.5 pr-3 font-semibold text-slate-900">{s.productName}</td>
+                              <td className="py-2.5 pr-3 font-mono text-slate-600">{s.partNumber}</td>
+                              <td className="py-2.5 pr-3 font-bold text-slate-900">{s.unitsSold}</td>
+                              <td className="py-2.5 text-right font-bold text-emerald-700">{formatINR(s.revenue)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Recent Orders */}
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">Recent Orders</h2>
+                      <p className="text-[11px] text-slate-500">Track status and update dispatch details.</p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => selectTab('orders')}
                       className="text-xs font-semibold text-blue-700 hover:underline"
                     >
-                      Manage All Orders →
+                      Manage Orders →
                     </button>
                   </div>
                   {orders.length === 0 ? (
@@ -354,7 +383,6 @@ export function AdminDashboardPage() {
                           <tr>
                             <th className="py-2 pr-3">Order ID</th>
                             <th className="py-2 pr-3">Customer</th>
-                            <th className="py-2 pr-3">Payment</th>
                             <th className="py-2 pr-3">Amount</th>
                             <th className="py-2">Status</th>
                           </tr>
@@ -364,7 +392,6 @@ export function AdminDashboardPage() {
                             <tr key={o.id} className="hover:bg-slate-50">
                               <td className="py-2.5 pr-3 font-mono font-semibold text-slate-900">{o.order_number}</td>
                               <td className="py-2.5 pr-3">{o.customer_name}</td>
-                              <td className="py-2.5 pr-3 uppercase text-slate-600">{o.payment_method}</td>
                               <td className="py-2.5 pr-3 font-semibold">{formatINR(o.total_amount)}</td>
                               <td className="py-2.5"><StatusBadge status={o.order_status} /></td>
                             </tr>
@@ -374,39 +401,69 @@ export function AdminDashboardPage() {
                     </div>
                   )}
                 </div>
+              </div>
 
-                {/* Store Quick Stats */}
-                <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4">
-                  <h2 className="text-sm font-bold text-slate-900">Store Health</h2>
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
-                      <span className="text-slate-600">Active Spare Parts</span>
-                      <span className="font-bold text-slate-900">{activeProducts}</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
-                      <span className="text-slate-600">Low Stock SKUs</span>
-                      <span className="font-bold text-amber-700">{lowStockProducts}</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
-                      <span className="text-slate-600">Out of Stock SKUs</span>
-                      <span className="font-bold text-red-600">{outOfStockProducts}</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-lg bg-emerald-50 p-3">
-                      <span className="font-medium text-emerald-800">Active Payment Mode</span>
-                      <span className="font-bold text-emerald-800">COD</span>
-                    </div>
+              {/* Store Summary & Category Snapshot */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Category Inventory ({categories.length} Categories • {activeProducts} Active Parts)
+                    </h2>
+                    <p className="text-xs text-slate-500">Click any category to edit products or adjust stock levels.</p>
                   </div>
+                  <div className="flex items-center gap-3">
+                    {categories.length > 14 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllCats((v) => !v)}
+                        className="text-xs font-semibold text-slate-700 hover:text-blue-700"
+                      >
+                        {showAllCats ? 'Show Less' : `Show All ${categories.length}`}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => selectTab('products')}
+                      className="text-xs font-semibold text-blue-700 hover:underline"
+                    >
+                      Edit Products →
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+                  {visibleCats.map((cat) => {
+                    const catProds = products.filter((p) => p.category_id === cat.id);
+                    const inStock = catProds.filter((p) => p.inventory.stock_quantity > 0).length;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => selectTab('products')}
+                        className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-blue-600 hover:bg-blue-50/40"
+                      >
+                        <div className="truncate text-xs font-bold text-slate-900">{cat.name}</div>
+                        <div className="mt-1 text-[11px] text-slate-600">
+                          <span className="font-semibold text-emerald-700">{inStock}</span> / {catProds.length} ready
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
           )}
 
           <div className={tab === 'overview' ? 'hidden' : 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6'}>
+            {tab === 'reports' && <AdminReportsSettingsTab mode="reports" />}
+            {tab === 'orders' && <AdminOrdersTab />}
+            {tab === 'inventory' && <AdminInventoryTab />}
+            {tab === 'products' && <AdminProductsTab />}
             {tab === 'cars' && <AdminCarsTab />}
             {tab === 'categories' && <AdminCategoriesTab />}
-            {tab === 'inventory' && <AdminInventoryTab />}
-            {tab === 'orders' && <AdminOrdersTab />}
             {tab === 'marketing' && <AdminMarketingShippingTab />}
+            {tab === 'settings' && <AdminReportsSettingsTab mode="settings" />}
           </div>
         </main>
       </div>

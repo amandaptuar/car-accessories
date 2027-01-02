@@ -41,14 +41,12 @@ export function CustomerDashboardPage() {
     setFullName(user.full_name);
     setPhone(user.phone || '');
     dataService.getAddresses(user.id).then(setAddresses);
-    dataService.getProducts().then((all) => {
-      setRecentProducts(
-        recentlyViewedIds
-          .map((id) => all.find((p) => p.id === id))
-          .filter((x): x is Product => Boolean(x))
-          .slice(0, 4)
-      );
-    });
+    const recentSlice = recentlyViewedIds.slice(0, 4);
+    if (recentSlice.length > 0) {
+      dataService.getProductsByIds(recentSlice).then(setRecentProducts);
+    } else {
+      setRecentProducts([]);
+    }
   }, [user, recentlyViewedIds]);
 
   if (!user) {

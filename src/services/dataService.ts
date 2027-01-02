@@ -1,4 +1,4 @@
-import { getSupabase, isSupabaseConfigured, STORAGE_BUCKET } from '../lib/supabase';
+import { getSupabase, hasSupabaseSessionToken, isSupabaseConfigured, STORAGE_BUCKET } from '../lib/supabase';
 import { validateImageFile } from '../lib/imageValidation';
 import { filterProductsByVehicle, type VehicleSelectionFilter } from '../lib/compatibility';
 import { calculateCouponDiscount } from '../lib/pricing';
@@ -38,6 +38,40 @@ import type {
   VehicleConfiguration,
   WebsiteSettings,
 } from '../types/database';
+
+const PRODUCT_LIST_SELECT: string =
+  'id,name,slug,description,internal_sku,oem_number,manufacturer_part_number,category_id,subcategory_id,brand,purchase_price,selling_price,discount_percent,gst_rate,return_eligible,return_window_days,product_type,status,is_featured,is_demo,popularity_score,created_at,categories(name,slug),subcategories(name),product_images(id,product_id,image_url,alt_text,is_primary,sort_order),inventory(id,product_id,stock_quantity,reserved_quantity,min_stock_level,warehouse_location,updated_at)';
+const PRODUCT_COMPAT_CAR_SELECT: string = `${PRODUCT_LIST_SELECT},product_compatibility!inner(id,product_id,car_id,generation_id,variant_id,year_from,year_to,fuel_type,engine_spec,notes,is_verified,cars(name,slug),car_generations(name),car_variants(name))`;
+const PRODUCT_COMPAT_ALL_SELECT: string = `${PRODUCT_LIST_SELECT},product_compatibility(id,product_id,car_id,generation_id,variant_id,year_from,year_to,fuel_type,is_verified,cars(name,slug),car_variants(name))`;
+const PRODUCT_FULL_SELECT: string =
+  '*,categories(name,slug),subcategories(name),product_images(*),inventory(*),product_compatibility(*,cars(name,slug),car_generations(name),car_variants(name))';
+
+const CACHE_TTL_MS = 120_000;
+const queryCache = {
+  settings: null as { ts: number; data: WebsiteSettings } | null,
+  cars: new Map<string, { ts: number; data: Car[] }>(),
+  carDetails: new Map<string, { ts: number; data: { car: Car; generations: CarGeneration[]; variants: CarVariant[]; configurations: VehicleConfiguration[] } | null }>(),
+  categories: new Map<string, { ts: number; data: { categories: Category[]; subcategories: Subcategory[] } }>(),
+  categoryCounts: null as { ts: number; data: { total: number; counts: Record<string, number> } } | null,
+  productsAll: new Map<string, { ts: number; data: Product[] }>(),
+  productsByCar: new Map<string, { ts: number; data: Product[] }>(),
+  productBySlug: new Map<string, { ts: number; data: Product | null }>(),
+};
+
+function isFresh(entry: { ts: number } | null | undefined): boolean {
+  return Boolean(entry && Date.now() - entry.ts < CACHE_TTL_MS);
+}
+
+export function invalidateCatalogCache(): void {
+  queryCache.settings = null;
+  queryCache.cars.clear();
+  queryCache.carDetails.clear();
+  queryCache.categories.clear();
+  queryCache.categoryCounts = null;
+  queryCache.productsAll.clear();
+  queryCache.productsByCar.clear();
+  queryCache.productBySlug.clear();
+}
 
 function mapProductRow(row: Record<string, unknown>): Product {
   const imgs = Array.isArray(row.product_images) ? row.product_images : [];
@@ -106,33 +140,49 @@ function mapProductRow(row: Record<string, unknown>): Product {
           warehouse_location: 'Main Warehouse',
           updated_at: '',
         },
-    compatibility: compRaw.map((c: Record<string, unknown>) => ({
-      id: String(c.id),
-      product_id: String(c.product_id),
-      car_id: String(c.car_id),
-      car_name: (c.cars as { name?: string } | undefined)?.name,
-      car_slug: (c.cars as { slug?: string } | undefined)?.slug,
-      generation_id: (c.generation_id as string) || null,
-      generation_name: (c.car_generations as { name?: string } | undefined)?.name || null,
-      variant_id: (c.variant_id as string) || null,
-      variant_name: (c.car_variants as { name?: string } | undefined)?.name || null,
-      year_from: c.year_from ? Number(c.year_from) : null,
-      year_to: c.year_to ? Number(c.year_to) : null,
-      fuel_type: (c.fuel_type as string) || null,
-      engine_spec: (c.engine_spec as string) || null,
-      notes: (c.notes as string) || null,
-      is_verified: Boolean(c.is_verified),
-    })),
+    compatibility: (() => {
+      const seen = new Set<string>();
+      const out: ProductCompatibility[] = [];
+      for (const c of compRaw as Record<string, unknown>[]) {
+        const mapped: ProductCompatibility = {
+          id: String(c.id),
+          product_id: String(c.product_id),
+          car_id: String(c.car_id),
+          car_name: (c.cars as { name?: string } | undefined)?.name,
+          car_slug: (c.cars as { slug?: string } | undefined)?.slug,
+          generation_id: (c.generation_id as string) || null,
+          generation_name: (c.car_generations as { name?: string } | undefined)?.name || null,
+          variant_id: (c.variant_id as string) || null,
+          variant_name: (c.car_variants as { name?: string } | undefined)?.name || null,
+          year_from: c.year_from ? Number(c.year_from) : null,
+          year_to: c.year_to ? Number(c.year_to) : null,
+          fuel_type: (c.fuel_type as string) || null,
+          engine_spec: (c.engine_spec as string) || null,
+          notes: (c.notes as string) || null,
+          is_verified: Boolean(c.is_verified),
+        };
+        const dedupKey = `${mapped.car_id}|${mapped.variant_id || ''}|${mapped.year_from || ''}|${mapped.year_to || ''}|${mapped.notes || ''}`;
+        if (!seen.has(dedupKey)) {
+          seen.add(dedupKey);
+          out.push(mapped);
+        }
+      }
+      return out;
+    })(),
   };
 }
 
 export const dataService = {
   // ---------------- AUTH ----------------
   async getCurrentUser(): Promise<UserProfile | null> {
-    const supabase = await getSupabase();
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isSupabaseConfigured) {
       return loadCurrentUserLight();
     }
+    if (!hasSupabaseSessionToken()) {
+      return null;
+    }
+    const supabase = await getSupabase();
+    if (!supabase) return null;
     const { data: sessionData } = await supabase.auth.getUser();
     if (!sessionData.user) return null;
     const { data: profile } = await supabase
@@ -277,16 +327,21 @@ export const dataService = {
 
   // ---------------- SETTINGS ----------------
   async getWebsiteSettings(): Promise<WebsiteSettings> {
-    const supabase = await getSupabase();
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isSupabaseConfigured) {
       return loadSettingsLight();
     }
+    if (isFresh(queryCache.settings)) return queryCache.settings!.data;
+    const supabase = await getSupabase();
+    if (!supabase) return loadSettingsLight();
     const { data, error } = await supabase.from('website_settings').select('*').eq('id', 1).single();
     if (error || !data) return loadSettingsLight();
-    return data as WebsiteSettings;
+    const result = data as WebsiteSettings;
+    queryCache.settings = { ts: Date.now(), data: result };
+    return result;
   },
 
   async updateWebsiteSettings(updates: Partial<WebsiteSettings>): Promise<WebsiteSettings> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -306,6 +361,10 @@ export const dataService = {
 
   // ---------------- CARS & CONFIGURATIONS ----------------
   async getCars(includeInactive = false): Promise<Car[]> {
+    const cacheKey = includeInactive ? 'all' : 'active';
+    const cached = queryCache.cars.get(cacheKey);
+    if (isSupabaseConfigured && isFresh(cached)) return cached!.data;
+
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const cars = loadCarsLight();
@@ -317,7 +376,9 @@ export const dataService = {
     if (!includeInactive) query = query.eq('is_active', true);
     const { data, error } = await query;
     if (error) throw error;
-    return (data || []) as Car[];
+    const result = (data || []) as Car[];
+    queryCache.cars.set(cacheKey, { ts: Date.now(), data: result });
+    return result;
   },
 
   async getCarDetailsBySlug(slug: string): Promise<{
@@ -326,6 +387,10 @@ export const dataService = {
     variants: CarVariant[];
     configurations: VehicleConfiguration[];
   } | null> {
+    if (isSupabaseConfigured) {
+      const cached = queryCache.carDetails.get(slug);
+      if (isFresh(cached)) return cached!.data;
+    }
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -345,15 +410,18 @@ export const dataService = {
       supabase.from('car_variants').select('*').eq('car_id', car.id).order('name', { ascending: true }),
       supabase.from('vehicle_configurations').select('*').eq('car_id', car.id).order('model_year', { ascending: false }),
     ]);
-    return {
+    const result = {
       car: car as Car,
       generations: (gens.data || []) as CarGeneration[],
       variants: (vars.data || []) as CarVariant[],
       configurations: (cfgs.data || []) as VehicleConfiguration[],
     };
+    queryCache.carDetails.set(slug, { ts: Date.now(), data: result });
+    return result;
   },
 
   async upsertCar(carInput: Partial<Car> & { name: string; slug: string; image_url: string; year_start: number }): Promise<Car> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -393,6 +461,7 @@ export const dataService = {
   },
 
   async deleteCar(carId: string): Promise<void> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -405,6 +474,7 @@ export const dataService = {
   },
 
   async addGeneration(gen: Omit<CarGeneration, 'id'>): Promise<CarGeneration> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -419,6 +489,7 @@ export const dataService = {
   },
 
   async addVariant(variant: Omit<CarVariant, 'id'>): Promise<CarVariant> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -450,6 +521,10 @@ export const dataService = {
 
   // ---------------- CATEGORIES & SUBCATEGORIES ----------------
   async getCategories(includeInactive = false): Promise<{ categories: Category[]; subcategories: Subcategory[] }> {
+    const cacheKey = includeInactive ? 'all' : 'active';
+    const cached = queryCache.categories.get(cacheKey);
+    if (isSupabaseConfigured && isFresh(cached)) return cached!.data;
+
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = loadCategoriesLight();
@@ -468,13 +543,44 @@ export const dataService = {
       subQ = subQ.eq('is_active', true);
     }
     const [cats, subs] = await Promise.all([catQ, subQ]);
-    return {
+    const result = {
       categories: (cats.data || []) as Category[],
       subcategories: (subs.data || []) as Subcategory[],
     };
+    queryCache.categories.set(cacheKey, { ts: Date.now(), data: result });
+    return result;
+  },
+
+  async getCategoryCounts(): Promise<{ total: number; counts: Record<string, number> }> {
+    if (isSupabaseConfigured && isFresh(queryCache.categoryCounts)) {
+      return queryCache.categoryCounts!.data;
+    }
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) {
+      const db = await loadPreviewDb();
+      const counts: Record<string, number> = {};
+      const active = db.products.filter((p) => p.status === 'active');
+      for (const p of active) counts[p.category_id] = (counts[p.category_id] || 0) + 1;
+      return { total: active.length, counts };
+    }
+    const { data, error } = await supabase
+      .from('products')
+      .select('id, category_id')
+      .eq('status', 'active')
+      .range(0, 1999);
+    if (error) throw error;
+    const counts: Record<string, number> = {};
+    for (const r of data || []) {
+      const cid = String(r.category_id);
+      counts[cid] = (counts[cid] || 0) + 1;
+    }
+    const result = { total: (data || []).length, counts };
+    queryCache.categoryCounts = { ts: Date.now(), data: result };
+    return result;
   },
 
   async upsertCategory(cat: Partial<Category> & { name: string; slug: string }): Promise<Category> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -511,6 +617,7 @@ export const dataService = {
   },
 
   async deleteCategory(catId: string): Promise<void> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -524,6 +631,7 @@ export const dataService = {
   },
 
   async addSubcategory(sub: Omit<Subcategory, 'id'>): Promise<Subcategory> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -571,18 +679,40 @@ export const dataService = {
           }),
         };
       });
-    } else {
-      let query = supabase
-        .from('products')
-        .select(
-          `*, categories(name, slug), subcategories(name), product_images(*), inventory(*), product_compatibility(*, cars(name, slug), car_generations(name), car_variants(name))`
-        );
-      if (!options?.includeAllStatuses) {
-        query = query.eq('status', 'active');
+    } else if (options?.vehicle?.carId && !options?.includeAllStatuses) {
+      const carKey = options.vehicle.carId;
+      const cachedCar = queryCache.productsByCar.get(carKey);
+      if (isFresh(cachedCar)) {
+        list = cachedCar!.data;
+      } else {
+        const { data, error } = await supabase
+          .from('products')
+          .select(PRODUCT_COMPAT_CAR_SELECT)
+          .eq('status', 'active')
+          .eq('product_compatibility.car_id', carKey)
+          .range(0, 1999);
+        if (error) throw error;
+        list = ((data || []) as unknown as Record<string, unknown>[]).map((row) => mapProductRow(row));
+        queryCache.productsByCar.set(carKey, { ts: Date.now(), data: list });
       }
-      const { data, error } = await query;
-      if (error) throw error;
-      list = (data || []).map((row) => mapProductRow(row as Record<string, unknown>));
+    } else {
+      const cacheKey = options?.includeAllStatuses ? 'all' : 'active';
+      const cachedAll = queryCache.productsAll.get(cacheKey);
+      if (isFresh(cachedAll)) {
+        list = cachedAll!.data;
+      } else {
+        let query = supabase
+          .from('products')
+          .select(options?.includeAllStatuses ? PRODUCT_FULL_SELECT : PRODUCT_COMPAT_ALL_SELECT)
+          .range(0, 1999);
+        if (!options?.includeAllStatuses) {
+          query = query.eq('status', 'active');
+        }
+        const { data, error } = await query;
+        if (error) throw error;
+        list = ((data || []) as unknown as Record<string, unknown>[]).map((row) => mapProductRow(row));
+        queryCache.productsAll.set(cacheKey, { ts: Date.now(), data: list });
+      }
     }
 
     if (!options?.includeAllStatuses) {
@@ -604,8 +734,66 @@ export const dataService = {
   },
 
   async getProductBySlug(slug: string): Promise<Product | null> {
-    const all = await this.getProducts({ includeAllStatuses: false });
-    return all.find((p) => p.slug === slug) || null;
+    if (isSupabaseConfigured) {
+      const cached = queryCache.productBySlug.get(slug);
+      if (isFresh(cached)) return cached!.data;
+    }
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) {
+      const all = await this.getProducts({ includeAllStatuses: false });
+      return all.find((p) => p.slug === slug) || null;
+    }
+    const { data, error } = await supabase
+      .from('products')
+      .select(PRODUCT_FULL_SELECT)
+      .eq('status', 'active')
+      .eq('slug', slug)
+      .maybeSingle();
+    if (error || !data) return null;
+    const mapped = mapProductRow(data as unknown as Record<string, unknown>);
+    queryCache.productBySlug.set(slug, { ts: Date.now(), data: mapped });
+    return mapped;
+  },
+
+  async getRelatedProducts(categoryId: string, excludeId: string, limit = 4): Promise<Product[]> {
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) {
+      const all = await this.getProducts({ includeAllStatuses: false });
+      return all.filter((p) => p.id !== excludeId && p.category_id === categoryId).slice(0, limit);
+    }
+    const { data, error } = await supabase
+      .from('products')
+      .select(PRODUCT_LIST_SELECT)
+      .eq('status', 'active')
+      .eq('category_id', categoryId)
+      .neq('id', excludeId)
+      .order('popularity_score', { ascending: false })
+      .limit(limit);
+    if (error) return [];
+    return ((data || []) as unknown as Record<string, unknown>[]).map((row) => mapProductRow(row));
+  },
+
+  async getProductsByIds(ids: string[]): Promise<Product[]> {
+    if (!ids.length) return [];
+    const supabase = await getSupabase();
+    if (!isSupabaseConfigured || !supabase) {
+      const all = await this.getProducts({ includeAllStatuses: false });
+      const byId = new Map(all.map((p) => [p.id, p]));
+      return ids.map((id) => byId.get(id)).filter((x): x is Product => Boolean(x));
+    }
+    const { data, error } = await supabase
+      .from('products')
+      .select(PRODUCT_LIST_SELECT)
+      .eq('status', 'active')
+      .in('id', ids);
+    if (error) return [];
+    const byId = new Map(
+      ((data || []) as unknown as Record<string, unknown>[]).map((row) => {
+        const mapped = mapProductRow(row);
+        return [mapped.id, mapped];
+      })
+    );
+    return ids.map((id) => byId.get(id)).filter((x): x is Product => Boolean(x));
   },
 
   async upsertProduct(payload: {
@@ -688,15 +876,28 @@ export const dataService = {
           is_primary: im.is_primary,
           sort_order: idx + 1,
         })),
-        inventory: existing?.inventory || {
-          id: newId('inv'),
-          product_id: productId,
-          stock_quantity: Math.max(0, payload.initial_stock ?? 0),
-          reserved_quantity: 0,
-          min_stock_level: Math.max(0, payload.min_stock_level ?? 5),
-          warehouse_location: 'Main Warehouse',
-          updated_at: now,
-        },
+        inventory: existing?.inventory
+          ? {
+              ...existing.inventory,
+              stock_quantity:
+                payload.initial_stock !== undefined
+                  ? Math.max(0, payload.initial_stock)
+                  : existing.inventory.stock_quantity,
+              min_stock_level:
+                payload.min_stock_level !== undefined
+                  ? Math.max(0, payload.min_stock_level)
+                  : existing.inventory.min_stock_level,
+              updated_at: now,
+            }
+          : {
+              id: newId('inv'),
+              product_id: productId,
+              stock_quantity: Math.max(0, payload.initial_stock ?? 0),
+              reserved_quantity: 0,
+              min_stock_level: Math.max(0, payload.min_stock_level ?? 5),
+              warehouse_location: 'Main Warehouse',
+              updated_at: now,
+            },
         compatibility: payload.compatibility.map((c) => ({
           ...c,
           id: newId('cmp'),
@@ -705,15 +906,12 @@ export const dataService = {
       };
 
       if (existing) {
-        if (payload.min_stock_level !== undefined) {
-          record.inventory.min_stock_level = payload.min_stock_level;
-        }
         const idx = db.products.findIndex((p) => p.id === productId);
         db.products[idx] = record;
       } else {
         db.products.unshift(record);
       }
-      savePreviewDb(db);
+      savePreviewDb(db, true);
       return record;
     }
 
@@ -751,8 +949,11 @@ export const dataService = {
       if (error) throw error;
       await supabase.from('product_images').delete().eq('product_id', productId);
       await supabase.from('product_compatibility').delete().eq('product_id', productId);
-      if (payload.min_stock_level !== undefined) {
-        await supabase.from('inventory').update({ min_stock_level: payload.min_stock_level }).eq('product_id', productId);
+      if (payload.min_stock_level !== undefined || payload.initial_stock !== undefined) {
+        const invUpdates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (payload.min_stock_level !== undefined) invUpdates.min_stock_level = Math.max(0, payload.min_stock_level);
+        if (payload.initial_stock !== undefined) invUpdates.stock_quantity = Math.max(0, payload.initial_stock);
+        await supabase.from('inventory').update(invUpdates).eq('product_id', productId);
       }
     } else {
       const { data, error } = await supabase.from('products').insert(baseFields).select().single();
@@ -794,11 +995,13 @@ export const dataService = {
       );
     }
 
+    invalidateCatalogCache();
     const all = await this.getProducts({ includeAllStatuses: true });
     return all.find((p) => p.id === productId)!;
   },
 
   async deleteProduct(productId: string): Promise<void> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -836,94 +1039,66 @@ export const dataService = {
     return data.publicUrl;
   },
 
-  // ---------------- WISHLIST & ADDRESSES ----------------
-  async getWishlistProductIds(userId: string): Promise<string[]> {
-    const supabase = await getSupabase();
-    if (!isSupabaseConfigured || !supabase) {
-      return (await loadPreviewDb()).wishlists[userId] || [];
+  // ---------------- WISHLIST & ADDRESSES (Browser localStorage) ----------------
+  async getWishlistProductIds(_userId: string): Promise<string[]> {
+    try {
+      const raw = localStorage.getItem('aph_wishlist_v1');
+      if (raw) return JSON.parse(raw) as string[];
+    } catch {
+      // Ignore parse error
     }
-    const { data } = await supabase.from('wishlists').select('product_id').eq('user_id', userId);
-    return (data || []).map((r) => String(r.product_id));
+    return [];
   },
 
-  async toggleWishlist(userId: string, productId: string): Promise<boolean> {
-    const supabase = await getSupabase();
-    if (!isSupabaseConfigured || !supabase) {
-      const db = await loadPreviewDb();
-      const list = db.wishlists[userId] || [];
+  async toggleWishlist(_userId: string, productId: string): Promise<boolean> {
+    try {
+      const list = JSON.parse(localStorage.getItem('aph_wishlist_v1') || '[]') as string[];
       const exists = list.includes(productId);
-      db.wishlists[userId] = exists ? list.filter((id) => id !== productId) : [...list, productId];
-      savePreviewDb(db);
+      const next = exists ? list.filter((id) => id !== productId) : [...list, productId];
+      localStorage.setItem('aph_wishlist_v1', JSON.stringify(next));
       return !exists;
-    }
-    const { data: existing } = await supabase
-      .from('wishlists')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('product_id', productId)
-      .maybeSingle();
-
-    if (existing) {
-      await supabase.from('wishlists').delete().eq('id', existing.id);
+    } catch {
       return false;
     }
-    await supabase.from('wishlists').insert({ user_id: userId, product_id: productId });
-    return true;
   },
 
   async getAddresses(userId: string): Promise<Address[]> {
-    const supabase = await getSupabase();
-    if (!isSupabaseConfigured || !supabase) {
-      return (await loadPreviewDb()).addresses.filter((a) => a.user_id === userId);
+    try {
+      const all = JSON.parse(localStorage.getItem('aph_saved_addresses_v1') || '[]') as Address[];
+      return all.filter((a) => a.user_id === userId);
+    } catch {
+      return [];
     }
-    const { data } = await supabase.from('addresses').select('*').eq('user_id', userId).order('is_default', { ascending: false });
-    return (data || []) as Address[];
   },
 
   async saveAddress(addr: Omit<Address, 'id'> & { id?: string }): Promise<Address> {
-    const supabase = await getSupabase();
-    if (!isSupabaseConfigured || !supabase) {
-      const db = await loadPreviewDb();
-      if (addr.is_default) {
-        db.addresses.forEach((a) => {
-          if (a.user_id === addr.user_id) a.is_default = false;
-        });
-      }
-      if (addr.id) {
-        const idx = db.addresses.findIndex((a) => a.id === addr.id);
-        if (idx >= 0) {
-          db.addresses[idx] = { ...db.addresses[idx], ...addr };
-          savePreviewDb(db);
-          return db.addresses[idx];
-        }
-      }
-      const created: Address = { ...addr, id: newId('addr') };
-      db.addresses.push(created);
-      savePreviewDb(db);
-      return created;
-    }
+    const all = JSON.parse(localStorage.getItem('aph_saved_addresses_v1') || '[]') as Address[];
     if (addr.is_default) {
-      await supabase.from('addresses').update({ is_default: false }).eq('user_id', addr.user_id);
+      all.forEach((a) => {
+        if (a.user_id === addr.user_id) a.is_default = false;
+      });
     }
     if (addr.id) {
-      const { data, error } = await supabase.from('addresses').update(addr).eq('id', addr.id).select().single();
-      if (error) throw error;
-      return data as Address;
+      const idx = all.findIndex((a) => a.id === addr.id);
+      if (idx >= 0) {
+        all[idx] = { ...all[idx], ...addr };
+        localStorage.setItem('aph_saved_addresses_v1', JSON.stringify(all));
+        return all[idx];
+      }
     }
-    const { data, error } = await supabase.from('addresses').insert(addr).select().single();
-    if (error) throw error;
-    return data as Address;
+    const created: Address = { ...addr, id: newId('addr') };
+    all.push(created);
+    localStorage.setItem('aph_saved_addresses_v1', JSON.stringify(all));
+    return created;
   },
 
   async deleteAddress(id: string): Promise<void> {
-    const supabase = await getSupabase();
-    if (!isSupabaseConfigured || !supabase) {
-      const db = await loadPreviewDb();
-      db.addresses = db.addresses.filter((a) => a.id !== id);
-      savePreviewDb(db);
-      return;
+    try {
+      const all = JSON.parse(localStorage.getItem('aph_saved_addresses_v1') || '[]') as Address[];
+      localStorage.setItem('aph_saved_addresses_v1', JSON.stringify(all.filter((a) => a.id !== id)));
+    } catch {
+      // Ignore storage error
     }
-    await supabase.from('addresses').delete().eq('id', id);
   },
 
   // ---------------- COUPONS & SHIPPING ----------------
@@ -1094,6 +1269,7 @@ export const dataService = {
       p_coupon_code: payload.coupon_code || null,
     });
     if (error) throw new Error(error.message);
+    invalidateCatalogCache();
     return data as { order_id: string; order_number: string; total_amount: number };
   },
 
@@ -1207,6 +1383,7 @@ export const dataService = {
   },
 
   async updateOrderStatusAdmin(orderId: string, status: OrderStatus, note?: string): Promise<void> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -1249,6 +1426,7 @@ export const dataService = {
 
   // ---------------- INVENTORY ----------------
   async adjustInventoryAdmin(productId: string, type: InventoryTransaction['transaction_type'], delta: number, notes: string): Promise<void> {
+    invalidateCatalogCache();
     const supabase = await getSupabase();
     if (!isSupabaseConfigured || !supabase) {
       const db = await loadPreviewDb();
@@ -1290,6 +1468,18 @@ export const dataService = {
 
   // ---------------- REVIEWS, RETURNS, SUPPORT, CUSTOMERS ----------------
   async getProductReviews(productId: string): Promise<Review[]> {
+    const supabase = await getSupabase();
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('reviews')
+        .select('*')
+        .eq('product_id', productId)
+        .eq('is_approved', true)
+        .order('created_at', { ascending: false });
+      if (!error && data) {
+        return data as Review[];
+      }
+    }
     try {
       const localList = JSON.parse(localStorage.getItem('aph_product_reviews_v1') || '[]') as Review[];
       const fromKey = localList.filter((r) => r.product_id === productId && r.is_approved);
@@ -1301,6 +1491,22 @@ export const dataService = {
   },
 
   async submitReview(review: { product_id: string; user_id?: string | null; user_name: string; rating: number; title: string; comment: string }): Promise<void> {
+    const supabase = await getSupabase();
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('reviews').insert({
+        product_id: review.product_id,
+        user_id: review.user_id || null,
+        user_name: review.user_name.trim() || 'Verified Customer',
+        rating: review.rating,
+        title: review.title.trim(),
+        comment: review.comment.trim(),
+        is_verified_purchase: false,
+        is_approved: true,
+      });
+      if (error) throw error;
+      return;
+    }
+
     const newRev: Review = {
       id: newId('rev'),
       product_id: review.product_id,

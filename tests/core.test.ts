@@ -5,6 +5,7 @@ import { calculateCartTotals, findShippingRuleForPin, formatMarutiMRP, getEffect
 import { isValidImageUrl } from '../src/lib/imageValidation.ts';
 import { searchProducts } from '../src/lib/search.ts';
 import { buildOrderWhatsAppMessage, buildOrderWhatsAppUrl } from '../src/lib/whatsapp.ts';
+import { computeSalesSummary } from '../src/lib/salesAnalytics.ts';
 import {
   SEED_CARS,
   SEED_CATEGORIES,
@@ -307,5 +308,50 @@ describe('AutoParts Hub Core Domain Logic', () => {
 
     const waUrlWithPhone = buildOrderWhatsAppUrl(order, { support_phone: '+91 9876543210' });
     assert.ok(waUrlWithPhone.startsWith('https://wa.me/919876543210?text='));
+  });
+
+  it('aggregates admin sales revenue, units sold, and itemized sold parts accurately excluding cancelled orders', () => {
+    const p1 = db.products.find((p) => p.oem_number === '16510M68K10')!;
+    const p2 = db.products.find((p) => p.oem_number === '09482M00609')!;
+    const addr = {
+      house_flat: '12',
+      street: 'Ring Road',
+      area: 'Lajpat Nagar',
+      city: 'New Delhi',
+      state: 'Delhi',
+      pin_code: '110024',
+      country: 'India',
+    };
+
+    const ord1 = placeOrderLocal(db, {
+      customer_name: 'Rohan',
+      customer_email: 'rohan@example.com',
+      customer_phone: '9876543210',
+      shipping_address: addr,
+      items: [
+        { product_id: p1.id, quantity: 2 },
+        { product_id: p2.id, quantity: 1 },
+      ],
+      payment_method: 'cod',
+    });
+    const ord2 = placeOrderLocal(db, {
+      customer_name: 'Karan',
+      customer_email: 'karan@example.com',
+      customer_phone: '9811111111',
+      shipping_address: addr,
+      items: [{ product_id: p1.id, quantity: 3 }],
+      payment_method: 'cod',
+    });
+    updateOrderStatusLocal(db, ord2.id, 'Cancelled', 'Cancelled by buyer');
+
+    const summary = computeSalesSummary(db.orders, db.products);
+    assert.equal(summary.validOrders.length, 1);
+    assert.equal(summary.totalRevenue, ord1.total_amount);
+    assert.equal(summary.todayRevenue, ord1.total_amount);
+    assert.equal(summary.totalUnitsSold, 3);
+    assert.equal(summary.soldParts.length, 2);
+    const soldOil = summary.soldParts.find((s) => s.partNumber === '16510M68K10')!;
+    assert.equal(soldOil.unitsSold, 2);
+    assert.equal(soldOil.ordersCount, 1);
   });
 });

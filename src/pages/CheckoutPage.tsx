@@ -30,7 +30,7 @@ type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 export function CheckoutPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { settings, cartProducts, appliedCoupon, clearCart } = useStore();
+  const { settings, cartProducts, appliedCoupon, clearCart, refreshSettings } = useStore();
 
   const [shippingRules, setShippingRules] = useState<ShippingRule[]>([]);
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
@@ -108,6 +108,7 @@ export function CheckoutPage() {
       });
 
       clearCart();
+      await refreshSettings();
       navigate(`/order-confirmation/${orderRes.order_number}`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Checkout failed.');

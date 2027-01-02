@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Edit2, Plus, Trash2, Upload, X } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import { formatINR } from '../../lib/pricing';
 import { slugify } from '../../lib/imageValidation';
 import type { Car, CarGeneration, Category, Product, ProductCompatibility, Subcategory } from '../../types/database';
+
+const PAGE_SIZE = 25;
 
 export function AdminProductsTab() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -15,6 +17,8 @@ export function AdminProductsTab() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
 
   const [form, setForm] = useState({
     name: '',
@@ -25,12 +29,12 @@ export function AdminProductsTab() {
     manufacturer_part_number: '',
     category_id: '',
     subcategory_id: '',
-    brand: '',
+    brand: 'Maruti Suzuki Genuine Parts',
     purchase_price: 0,
     selling_price: 0,
     discount_percent: 0,
     gst_rate: 18,
-    initial_stock: 10,
+    initial_stock: 20,
     min_stock_level: 5,
     weight_grams: 0,
     dimensions_cm: '',
@@ -38,7 +42,7 @@ export function AdminProductsTab() {
     warranty_info: '',
     return_eligible: true,
     return_window_days: 7,
-    product_type: 'OEM Equivalent',
+    product_type: 'Genuine OEM',
     specifications_text: '{}',
     status: 'active' as Product['status'],
     is_featured: false,
@@ -49,7 +53,6 @@ export function AdminProductsTab() {
   const [newImgUrl, setNewImgUrl] = useState('');
   const [compatList, setCompatList] = useState<Omit<ProductCompatibility, 'id' | 'product_id'>[]>([]);
 
-  // Compatibility row builder
   const [cmpCarId, setCmpCarId] = useState('');
   const [cmpGenId, setCmpGenId] = useState('');
   const [cmpYearFrom, setCmpYearFrom] = useState('');
@@ -86,20 +89,20 @@ export function AdminProductsTab() {
       manufacturer_part_number: '',
       category_id: categories[0]?.id || '',
       subcategory_id: '',
-      brand: '',
+      brand: 'Maruti Suzuki Genuine Parts',
       purchase_price: 0,
       selling_price: 0,
       discount_percent: 0,
       gst_rate: 18,
-      initial_stock: 10,
+      initial_stock: 20,
       min_stock_level: 5,
       weight_grams: 0,
       dimensions_cm: '',
       material: '',
-      warranty_info: '',
+      warranty_info: 'Genuine Maruti Suzuki Spare Part Specification',
       return_eligible: true,
       return_window_days: 7,
-      product_type: 'OEM Equivalent',
+      product_type: categories[0]?.name || 'Genuine OEM',
       specifications_text: '{}',
       status: 'active',
       is_featured: false,
@@ -108,6 +111,7 @@ export function AdminProductsTab() {
     setImages([]);
     setCompatList([]);
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openEdit = (p: Product) => {
@@ -159,6 +163,7 @@ export function AdminProductsTab() {
       }))
     );
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleUploadProductImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -239,151 +244,296 @@ export function AdminProductsTab() {
         compatibility: compatList,
       });
       setShowForm(false);
-      setMsg('Product and vehicle compatibility saved.');
-      loadAll();
+      setMsg('Spare part details, stock, and compatibility saved.');
+      await loadAll();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Save failed');
     }
   };
 
-  const filtered = products.filter((p) => {
+  const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      p.name.toLowerCase().includes(q) ||
-      p.internal_sku.toLowerCase().includes(q) ||
-      (p.oem_number || '').toLowerCase().includes(q)
-    );
-  });
+    return products.filter((p) => {
+      if (catFilter !== 'ALL' && p.category_id !== catFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.internal_sku.toLowerCase().includes(q) ||
+        (p.oem_number || '').toLowerCase().includes(q) ||
+        p.compatibility.some((c) => (c.car_name || '').toLowerCase().includes(q))
+      );
+    });
+  }, [products, catFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const catSubcategories = subcategories.filter((s) => s.category_id === form.category_id);
   const cmpCarGens = generations.filter((g) => g.car_id === cmpCarId);
 
+  const compatSummaryByCar = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of compatList) {
+      const label = c.car_name || c.car_id;
+      map.set(label, (map.get(label) || 0) + 1);
+    }
+    return Array.from(map.entries());
+  }, [compatList]);
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Product &amp; Compatibility Management ({products.length})</h2>
-          <p className="text-xs text-slate-600">Manage SKUs, OEM numbers, pricing, images, and vehicle fitment rules.</p>
+          <h2 className="text-lg font-bold text-slate-900">Products &amp; Spare Parts ({products.length})</h2>
+          <p className="text-xs text-slate-600">Edit product name, MRP price, discount, stock quantity, photos, or compatible Maruti models.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={catFilter}
+            onChange={(e) => {
+              setCatFilter(e.target.value);
+              setPage(1);
+            }}
+            className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+            aria-label="Filter products by category"
+          >
+            <option value="ALL">All Categories ({categories.length})</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search SKU, OEM, name..."
-            className="h-9 rounded-md border border-slate-300 px-3 text-xs"
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search Part Name, Part No, Car..."
+            className="h-9 w-56 rounded-lg border border-slate-300 bg-white px-3 text-xs"
           />
           <button
             type="button"
             onClick={openNew}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-700 px-3.5 text-xs font-semibold text-white"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-xs font-semibold text-white hover:bg-blue-800"
           >
             <Plus className="h-4 w-4" /> Add Product
           </button>
         </div>
       </div>
 
-      {msg && <div className="rounded bg-brand-50 px-3 py-2 text-xs text-brand-800">{msg}</div>}
+      {msg && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+          {msg}
+        </div>
+      )}
 
       {showForm && (
-        <form onSubmit={handleSave} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900">{editingId ? 'Edit Product' : 'Create New Spare Part'}</h3>
-            <button type="button" onClick={() => setShowForm(false)} className="text-slate-500 hover:text-slate-800"><X className="h-4 w-4" /></button>
+        <form onSubmit={handleSave} className="space-y-5 rounded-xl border border-blue-200 bg-slate-50/50 p-5">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              {editingId ? `Edit Spare Part — ${form.oem_number || form.name}` : 'Add New Spare Part'}
+            </h3>
+            <button type="button" onClick={() => setShowForm(false)} className="text-slate-500 hover:text-slate-800">
+              <X className="h-4 w-4" />
+            </button>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <input required placeholder="Product Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value, slug: editingId ? form.slug : slugify(e.target.value) })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-            <input required placeholder="Slug *" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-            <input required placeholder="Internal SKU *" value={form.internal_sku} onChange={(e) => setForm({ ...form, internal_sku: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-
-            <input placeholder="OEM Part Number" value={form.oem_number} onChange={(e) => setForm({ ...form, oem_number: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-            <input placeholder="Manufacturer Part Number" value={form.manufacturer_part_number} onChange={(e) => setForm({ ...form, manufacturer_part_number: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-            <input required placeholder="Brand *" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-
-            <select required value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value, subcategory_id: '' })} className="h-9 rounded border border-slate-300 px-2.5 text-xs">
-              <option value="">Select Category *</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-            <select value={form.subcategory_id} onChange={(e) => setForm({ ...form, subcategory_id: e.target.value })} className="h-9 rounded border border-slate-300 px-2.5 text-xs">
-              <option value="">Select Subcategory</option>
-              {catSubcategories.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-            <select value={form.product_type} onChange={(e) => setForm({ ...form, product_type: e.target.value })} className="h-9 rounded border border-slate-300 px-2.5 text-xs">
-              {['Genuine OEM', 'OEM Equivalent', 'Aftermarket', 'Maintenance Fluid'].map((t) => <option key={t}>{t}</option>)}
-            </select>
-
             <div>
-              <label className="block text-[10px] text-slate-500">Purchase Price (₹)</label>
-              <input type="number" step="0.01" value={form.purchase_price} onChange={(e) => setForm({ ...form, purchase_price: Number(e.target.value) })} className="h-9 w-full rounded border border-slate-300 px-3 text-xs" />
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Product Name *</label>
+              <input
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value, slug: editingId ? form.slug : slugify(e.target.value) })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
             </div>
             <div>
-              <label className="block text-[10px] text-slate-500">Selling Price (₹) *</label>
-              <input type="number" step="0.01" required value={form.selling_price} onChange={(e) => setForm({ ...form, selling_price: Number(e.target.value) })} className="h-9 w-full rounded border border-slate-300 px-3 text-xs" />
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Part Number (OEM) *</label>
+              <input
+                value={form.oem_number}
+                onChange={(e) => setForm({ ...form, oem_number: e.target.value })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
             </div>
             <div>
-              <label className="block text-[10px] text-slate-500">Discount %</label>
-              <input type="number" min={0} max={95} value={form.discount_percent} onChange={(e) => setForm({ ...form, discount_percent: Number(e.target.value) })} className="h-9 w-full rounded border border-slate-300 px-3 text-xs" />
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Internal SKU *</label>
+              <input
+                required
+                value={form.internal_sku}
+                onChange={(e) => setForm({ ...form, internal_sku: e.target.value })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
             </div>
 
             <div>
-              <label className="block text-[10px] text-slate-500">GST Rate %</label>
-              <input type="number" value={form.gst_rate} onChange={(e) => setForm({ ...form, gst_rate: Number(e.target.value) })} className="h-9 w-full rounded border border-slate-300 px-3 text-xs" />
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Category *</label>
+              <select
+                required
+                value={form.category_id}
+                onChange={(e) => setForm({ ...form, category_id: e.target.value, subcategory_id: '' })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+              >
+                <option value="">Select Category *</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
             </div>
-            {!editingId && (
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Selling Price / MRP (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={form.selling_price}
+                onChange={(e) => setForm({ ...form, selling_price: Number(e.target.value) })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Discount %</label>
+              <input
+                type="number"
+                min={0}
+                max={95}
+                value={form.discount_percent}
+                onChange={(e) => setForm({ ...form, discount_percent: Number(e.target.value) })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Stock Quantity *</label>
+              <input
+                type="number"
+                min={0}
+                value={form.initial_stock}
+                onChange={(e) => setForm({ ...form, initial_stock: Number(e.target.value) })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Min Stock Alert</label>
+              <input
+                type="number"
+                min={0}
+                value={form.min_stock_level}
+                onChange={(e) => setForm({ ...form, min_stock_level: Number(e.target.value) })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Listing Status</label>
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value as Product['status'] })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+              >
+                <option value="active">Active (Visible in Store)</option>
+                <option value="draft">Draft (Hidden)</option>
+                <option value="archived">Archived</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Brand *</label>
+              <input
+                required
+                value={form.brand}
+                onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">URL Slug *</label>
+              <input
+                required
+                value={form.slug}
+                onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">GST Rate %</label>
+              <input
+                type="number"
+                value={form.gst_rate}
+                onChange={(e) => setForm({ ...form, gst_rate: Number(e.target.value) })}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+
+            {catSubcategories.length > 0 && (
               <div>
-                <label className="block text-[10px] text-slate-500">Initial Stock</label>
-                <input type="number" min={0} value={form.initial_stock} onChange={(e) => setForm({ ...form, initial_stock: Number(e.target.value) })} className="h-9 w-full rounded border border-slate-300 px-3 text-xs" />
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">Subcategory</label>
+                <select
+                  value={form.subcategory_id}
+                  onChange={(e) => setForm({ ...form, subcategory_id: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                >
+                  <option value="">None</option>
+                  {catSubcategories.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
               </div>
             )}
-            <div>
-              <label className="block text-[10px] text-slate-500">Min Stock Alert</label>
-              <input type="number" min={0} value={form.min_stock_level} onChange={(e) => setForm({ ...form, min_stock_level: Number(e.target.value) })} className="h-9 w-full rounded border border-slate-300 px-3 text-xs" />
+
+            <div className="sm:col-span-3 flex flex-wrap items-center gap-4 pt-1 text-xs">
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={form.is_featured} onChange={(e) => setForm({ ...form, is_featured: e.target.checked })} />
+                Featured Part
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={form.return_eligible} onChange={(e) => setForm({ ...form, return_eligible: e.target.checked })} />
+                Return Eligible
+              </label>
             </div>
 
-            <input placeholder="Material" value={form.material} onChange={(e) => setForm({ ...form, material: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-            <input placeholder="Dimensions (cm)" value={form.dimensions_cm} onChange={(e) => setForm({ ...form, dimensions_cm: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-            <input placeholder="Warranty Info" value={form.warranty_info} onChange={(e) => setForm({ ...form, warranty_info: e.target.value })} className="h-9 rounded border border-slate-300 px-3 text-xs" />
-
-            <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as Product['status'] })} className="h-9 rounded border border-slate-300 px-2.5 text-xs">
-              <option value="active">Active</option>
-              <option value="draft">Draft</option>
-              <option value="archived">Archived</option>
-            </select>
-
-            <div className="sm:col-span-2 flex flex-wrap items-center gap-4 text-xs">
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={form.is_featured} onChange={(e) => setForm({ ...form, is_featured: e.target.checked })} /> Featured</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={form.return_eligible} onChange={(e) => setForm({ ...form, return_eligible: e.target.checked })} /> Return Eligible</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={form.is_demo} onChange={(e) => setForm({ ...form, is_demo: e.target.checked })} /> Demo Sample Flag</label>
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Product Description *</label>
+              <textarea
+                required
+                rows={2}
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs"
+              />
             </div>
-
-            <textarea required rows={3} placeholder="Product Description *" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="sm:col-span-3 rounded border border-slate-300 p-2.5 text-xs" />
-            <textarea rows={2} placeholder='Specifications JSON e.g. {"Thread":"3/4-16"}' value={form.specifications_text} onChange={(e) => setForm({ ...form, specifications_text: e.target.value })} className="sm:col-span-3 rounded border border-slate-300 p-2.5 font-mono text-xs" />
           </div>
 
           {/* Image Manager */}
-          <div className="border-t border-slate-100 pt-4">
+          <div className="border-t border-slate-200 pt-4">
             <h4 className="text-xs font-bold text-slate-900">Product Images</h4>
             <div className="mt-2 flex flex-wrap gap-3">
               {images.map((im, idx) => (
-                <div key={idx} className="relative rounded border border-slate-200 p-1.5 text-center">
+                <div key={idx} className="relative rounded-lg border border-slate-200 bg-white p-1.5 text-center">
                   <img src={im.image_url} alt="" className="h-16 w-16 object-contain" />
                   <div className="mt-1 flex justify-center gap-1 text-[10px]">
                     <button
                       type="button"
                       onClick={() => setImages((prev) => prev.map((x, i) => ({ ...x, is_primary: i === idx })))}
-                      className={`rounded px-1 ${im.is_primary ? 'bg-brand-700 text-white' : 'bg-slate-100'}`}
+                      className={`rounded px-1.5 py-0.5 ${im.is_primary ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-700'}`}
                     >
                       {im.is_primary ? 'Primary' : 'Set Primary'}
                     </button>
-                    <button type="button" onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))} className="text-red-600">×</button>
+                    <button type="button" onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))} className="px-1 text-red-600 font-bold">
+                      ×
+                    </button>
                   </div>
                 </div>
               ))}
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
-              <input value={newImgUrl} onChange={(e) => setNewImgUrl(e.target.value)} placeholder="Paste HTTPS image URL" className="h-8 flex-1 rounded border border-slate-300 px-2.5 text-xs" />
+              <input
+                value={newImgUrl}
+                onChange={(e) => setNewImgUrl(e.target.value)}
+                placeholder="Paste HTTPS image URL"
+                className="h-8 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -391,91 +541,191 @@ export function AdminProductsTab() {
                   setImages((prev) => [...prev, { image_url: newImgUrl.trim(), is_primary: prev.length === 0 }]);
                   setNewImgUrl('');
                 }}
-                className="h-8 rounded border border-slate-300 px-3 text-xs font-medium"
+                className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium hover:bg-slate-50"
               >
                 Add URL
               </button>
-              <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded border border-slate-300 bg-slate-50 px-3 text-xs font-medium">
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium hover:bg-slate-50">
                 <Upload className="h-3.5 w-3.5" /> Upload Image
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleUploadProductImage} className="hidden" />
               </label>
             </div>
           </div>
 
-          {/* Compatibility Matrix Builder */}
-          <div className="border-t border-slate-100 pt-4">
-            <h4 className="text-xs font-bold text-slate-900">Vehicle Compatibility Assignment</h4>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-6">
-              <select value={cmpCarId} onChange={(e) => { setCmpCarId(e.target.value); setCmpGenId(''); }} className="h-8 rounded border border-slate-300 px-2 text-xs">
-                {cars.map((c) => <option key={c.id} value={c.id}>Maruti {c.name}</option>)}
-              </select>
-              <select value={cmpGenId} onChange={(e) => setCmpGenId(e.target.value)} className="h-8 rounded border border-slate-300 px-2 text-xs">
-                <option value="">All Generations</option>
-                {cmpCarGens.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
-              <input type="number" placeholder="Year From" value={cmpYearFrom} onChange={(e) => setCmpYearFrom(e.target.value)} className="h-8 rounded border border-slate-300 px-2 text-xs" />
-              <input type="number" placeholder="Year To" value={cmpYearTo} onChange={(e) => setCmpYearTo(e.target.value)} className="h-8 rounded border border-slate-300 px-2 text-xs" />
-              <select value={cmpFuel} onChange={(e) => setCmpFuel(e.target.value)} className="h-8 rounded border border-slate-300 px-2 text-xs">
-                <option value="">All Fuels</option>
-                {['Petrol', 'CNG', 'Diesel', 'Mild Hybrid', 'Strong Hybrid'].map((f) => <option key={f}>{f}</option>)}
-              </select>
-              <button type="button" onClick={addCompatibilityRow} className="h-8 rounded bg-slate-900 text-xs font-semibold text-white">Add Fitment</button>
+          {/* Vehicle Compatibility Matrix Builder */}
+          <div className="border-t border-slate-200 pt-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-slate-900">
+                Compatible Cars ({compatSummaryByCar.length} models, {compatList.length} fitment rows)
+              </h4>
             </div>
-
-            {compatList.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {compatList.map((c, idx) => (
-                  <span key={idx} className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[11px] text-brand-800">
-                    Maruti {c.car_name} {c.generation_name ? `(${c.generation_name})` : ''} {c.year_from || ''}-{c.year_to || ''} {c.fuel_type || ''}
-                    <button type="button" onClick={() => setCompatList((prev) => prev.filter((_, i) => i !== idx))} className="text-red-600 font-bold">×</button>
+            {compatSummaryByCar.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {compatSummaryByCar.map(([carLabel, count]) => (
+                  <span key={carLabel} className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800">
+                    {carLabel} ({count})
+                    <button
+                      type="button"
+                      onClick={() => setCompatList((prev) => prev.filter((c) => (c.car_name || c.car_id) !== carLabel))}
+                      className="font-bold text-red-600 hover:text-red-800"
+                      title={`Remove all ${carLabel} rules`}
+                    >
+                      ×
+                    </button>
                   </span>
                 ))}
               </div>
             )}
+
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-6">
+              <select value={cmpCarId} onChange={(e) => { setCmpCarId(e.target.value); setCmpGenId(''); }} className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs">
+                {cars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <select value={cmpGenId} onChange={(e) => setCmpGenId(e.target.value)} className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs">
+                <option value="">All Generations</option>
+                {cmpCarGens.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+              <input type="number" placeholder="Year From" value={cmpYearFrom} onChange={(e) => setCmpYearFrom(e.target.value)} className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs" />
+              <input type="number" placeholder="Year To" value={cmpYearTo} onChange={(e) => setCmpYearTo(e.target.value)} className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs" />
+              <select value={cmpFuel} onChange={(e) => setCmpFuel(e.target.value)} className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs">
+                <option value="">All Fuels</option>
+                {['Petrol', 'CNG', 'Diesel', 'Strong Hybrid'].map((f) => <option key={f}>{f}</option>)}
+              </select>
+              <button type="button" onClick={addCompatibilityRow} className="h-8 rounded-lg bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800">
+                Add Fitment
+              </button>
+            </div>
           </div>
 
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowForm(false)} className="rounded border border-slate-300 px-4 py-2 text-xs">Cancel</button>
-            <button type="submit" className="rounded bg-brand-700 px-5 py-2 text-xs font-semibold text-white">Save Product</button>
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+            <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+              Cancel
+            </button>
+            <button type="submit" className="rounded-lg bg-blue-700 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800">
+              Save Product
+            </button>
           </div>
         </form>
       )}
 
-      {/* Products Table */}
+      {/* Clean Products Table */}
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
             <tr>
               <th className="p-3">Part</th>
-              <th className="p-3">SKU / OEM</th>
+              <th className="p-3">Part No.</th>
               <th className="p-3">Category</th>
               <th className="p-3">Price</th>
               <th className="p-3">Stock</th>
-              <th className="p-3">Fits</th>
+              <th className="p-3">Compatible Cars</th>
               <th className="p-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.map((p) => (
-              <tr key={p.id}>
-                <td className="p-3 font-semibold text-slate-900">
-                  {p.name}
-                  {p.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">Demo</span>}
-                </td>
-                <td className="p-3 font-mono">{p.internal_sku}<br /><span className="text-slate-500">{p.oem_number || '—'}</span></td>
-                <td className="p-3">{p.category_name}</td>
-                <td className="p-3">{formatINR(p.selling_price)} ({p.discount_percent}% off)</td>
-                <td className="p-3 font-semibold">{p.inventory.stock_quantity}</td>
-                <td className="p-3">{[...new Set(p.compatibility.map((c) => c.car_name).filter(Boolean))].join(', ') || 'Unmapped'}</td>
-                <td className="p-3 text-right space-x-2">
-                  <button type="button" onClick={() => openEdit(p)} className="text-brand-700 hover:underline inline-flex items-center gap-1"><Edit2 className="h-3.5 w-3.5" /> Edit</button>
-                  <button type="button" onClick={async () => { await dataService.deleteProduct(p.id); loadAll(); }} className="text-red-600 hover:underline inline-flex items-center gap-1"><Trash2 className="h-3.5 w-3.5" /></button>
-                </td>
-              </tr>
-            ))}
+            {pageItems.map((p) => {
+              const carList = Array.from(new Set(p.compatibility.map((c) => c.car_name).filter(Boolean)));
+              const thumb = p.images.find((i) => i.is_primary)?.image_url || p.images[0]?.image_url || '/images/parts/oil-filter.jpg';
+              const stockQty = p.inventory.stock_quantity;
+              return (
+                <tr key={p.id} className="hover:bg-slate-50">
+                  <td className="p-3">
+                    <div className="flex items-center gap-2.5">
+                      <img src={thumb} alt={p.name} className="h-9 w-9 shrink-0 rounded border border-slate-200 bg-white object-contain p-0.5" />
+                      <div>
+                        <div className="font-semibold text-slate-900">{p.name}</div>
+                        {p.status !== 'active' && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                            {p.status}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="p-3 font-mono text-slate-700">{p.oem_number || p.internal_sku}</td>
+                  <td className="p-3 text-slate-600">{p.category_name}</td>
+                  <td className="p-3 font-semibold text-slate-900">
+                    {formatINR(p.selling_price)}
+                    {p.discount_percent > 0 && (
+                      <span className="ml-1 text-[11px] font-medium text-emerald-700">({p.discount_percent}% off)</span>
+                    )}
+                  </td>
+                  <td className="p-3">
+                    <span
+                      className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        stockQty <= 0
+                          ? 'bg-red-50 text-red-700'
+                          : stockQty <= p.inventory.min_stock_level
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {stockQty}
+                    </span>
+                  </td>
+                  <td className="p-3 text-slate-600">
+                    {carList.length === 0
+                      ? 'Unmapped'
+                      : carList.length <= 3
+                      ? carList.join(', ')
+                      : `${carList.slice(0, 3).join(', ')} +${carList.length - 3}`}
+                  </td>
+                  <td className="p-3 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(p)}
+                      className="mr-3 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-700 hover:text-white"
+                    >
+                      <Edit2 className="h-3 w-3" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await dataService.deleteProduct(p.id);
+                        await loadAll();
+                      }}
+                      className="inline-flex items-center text-red-600 hover:text-red-800"
+                      title="Delete product"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+
+      {/* Pagination */}
+      {filtered.length > PAGE_SIZE && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <span>
+            Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} parts
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span className="font-semibold text-slate-900">
+              Page {safePage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -14,9 +14,15 @@ export function WishlistPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (wishlistIds.length === 0) {
+      setProducts([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     dataService
-      .getProducts()
-      .then((all) => setProducts(all.filter((p) => wishlistIds.includes(p.id))))
+      .getProductsByIds(wishlistIds)
+      .then(setProducts)
       .finally(() => setLoading(false));
   }, [wishlistIds]);
 

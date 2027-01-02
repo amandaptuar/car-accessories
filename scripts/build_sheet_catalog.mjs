@@ -838,24 +838,30 @@ WHERE p.internal_sku LIKE 'MSGP-%'
   AND NOT EXISTS (SELECT 1 FROM public.inventory inv WHERE inv.product_id = p.id);`
 );
 sqlParts.push('');
-sqlParts.push('-- 5. Replace exact Year & Variant Compatibility for imported MSGP parts (6,735 records)');
-sqlParts.push(
-  `DELETE FROM public.product_compatibility WHERE product_id IN (SELECT id FROM public.products WHERE internal_sku LIKE 'MSGP-%');`
-);
-sqlParts.push(
-  `WITH yv_data(sku, car_slug, variant_name, year_from, year_to, fuel_type, notes) AS (
+const catalogHeadSql = sqlParts.join('\n');
+
+const yvRowSqlLines = yvTuples.map((t) => {
+  const [pIdx, cIdx, yf, yt, vIdx, customLabel] = t;
+  const part = partsOut[pIdx];
+  const car = carsOut[cIdx];
+  const vName = variantStrings[vIdx];
+  const fuel = inferFuel(car.sheet_model, vName);
+  const label = customLabel || `${yf ?? ''} - ${yt ?? 'Till Present'} ${vName}`;
+  return `    (${esc(`MSGP-${part.part_number}`)}, ${esc(car.slug)}, ${esc(vName)}, ${yf ?? 'NULL'}, ${yt ?? 'NULL'}, ${esc(fuel)}, ${esc(label)})`;
+});
+
+function buildCompatBatchSql(rows, includeDelete) {
+  const out = [];
+  if (includeDelete) {
+    out.push('-- Replace exact Year & Variant Compatibility for imported MSGP parts');
+    out.push(
+      `DELETE FROM public.product_compatibility WHERE product_id IN (SELECT id FROM public.products WHERE internal_sku LIKE 'MSGP-%');`
+    );
+  }
+  out.push(
+    `WITH yv_data(sku, car_slug, variant_name, year_from, year_to, fuel_type, notes) AS (
   VALUES
-${yvTuples
-  .map((t) => {
-    const [pIdx, cIdx, yf, yt, vIdx, customLabel] = t;
-    const part = partsOut[pIdx];
-    const car = carsOut[cIdx];
-    const vName = variantStrings[vIdx];
-    const fuel = inferFuel(car.sheet_model, vName);
-    const label = customLabel || `${yf ?? ''} - ${yt ?? 'Till Present'} ${vName}`;
-    return `    (${esc(`MSGP-${part.part_number}`)}, ${esc(car.slug)}, ${esc(vName)}, ${yf ?? 'NULL'}, ${yt ?? 'NULL'}, ${esc(fuel)}, ${esc(label)})`;
-  })
-  .join(',\n')}
+${rows.join(',\n')}
 )
 INSERT INTO public.product_compatibility (product_id, car_id, generation_id, variant_id, year_from, year_to, fuel_type, notes, is_verified)
 SELECT
@@ -870,25 +876,117 @@ SELECT
   TRUE
 FROM yv_data yv
 JOIN public.products p ON p.internal_sku = yv.sku
-JOIN public.cars c ON c.slug = yv.car_slug;`
-);
-sqlParts.push('');
+JOIN public.cars c ON c.slug = yv.car_slug
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.product_compatibility ex
+  WHERE ex.product_id = p.id
+    AND ex.car_id = c.id
+    AND COALESCE(ex.notes, '') = COALESCE(yv.notes, '')
+);`
+  );
+  return out.join('\n');
+}
 
-const sqlText = sqlParts.join('\n');
+const fullCompatSql = buildCompatBatchSql(yvRowSqlLines, true);
+const sqlText = `${catalogHeadSql}\n-- 5. Replace exact Year & Variant Compatibility for imported MSGP parts (${yvRowSqlLines.length} records)\n${fullCompatSql}\n`;
 const MIGRATION_PATH = path.join(WORKSPACE, 'supabase', 'migrations', '006_sheet_catalog_sync.sql');
 fs.writeFileSync(MIGRATION_PATH, sqlText, 'utf8');
 console.log(`Wrote ${MIGRATION_PATH} (${Math.round(fs.statSync(MIGRATION_PATH).size / 1024)} KB)`);
 
-const fullSql = fs.readFileSync(OUTPUT_SQL, 'utf8');
-const altMarker = '-- === BEGIN 006_sheet_catalog_sync.sql ===';
-const oldMarker = '-- === BEGIN 005_seed_120_parts.sql ===';
-const splitIdx = fullSql.includes(altMarker)
-  ? fullSql.indexOf(altMarker)
-  : fullSql.includes(oldMarker)
-  ? fullSql.indexOf(oldMarker)
-  : -1;
-if (splitIdx > 0) {
-  const updatedFullSql = `${fullSql.slice(0, splitIdx)}${altMarker}\n${sqlText}`;
-  fs.writeFileSync(OUTPUT_SQL, updatedFullSql, 'utf8');
-  console.log(`Updated ${OUTPUT_SQL} cleanly (${Math.round(fs.statSync(OUTPUT_SQL).size / 1024)} KB)`);
-}
+const m001 = fs.readFileSync(path.join(WORKSPACE, 'supabase', 'migrations', '001_schema.sql'), 'utf8');
+const m002 = fs.readFileSync(path.join(WORKSPACE, 'supabase', 'migrations', '002_rls_and_functions.sql'), 'utf8');
+const m003 = fs.readFileSync(path.join(WORKSPACE, 'supabase', 'migrations', '003_seed.sql'), 'utf8');
+const m004 = fs.readFileSync(path.join(WORKSPACE, 'supabase', 'migrations', '004_storage.sql'), 'utf8');
+
+const adminPromoFooter = [
+  '-- ============================================================================',
+  '-- OPTIONAL ADMIN SETUP: After registering an account via Supabase Auth,',
+  '-- run this command with your admin email to grant full Admin Panel access:',
+  "-- UPDATE public.users SET role_id = (SELECT id FROM public.roles WHERE name = 'super_admin') WHERE email = 'admin@autopartshub.in';",
+  '-- ============================================================================',
+  '',
+].join('\n');
+
+const part1Sql = [
+  '-- ============================================================================',
+  '-- AutoParts Hub — SUPABASE SETUP PART 1 OF 3 (Run FIRST in SQL Editor)',
+  '-- Schema + RLS + Atomic RPCs + Storage + Roles/Settings + 25 Cars +',
+  '-- 390 Variants + 37 Categories + 339 Spare Parts + 637 Images + Inventory',
+  '-- ============================================================================',
+  '',
+  m001.trim(),
+  '',
+  m002.trim(),
+  '',
+  m003.trim(),
+  '',
+  m004.trim(),
+  '',
+  catalogHeadSql.trim(),
+  '',
+].join('\n');
+
+const halfIdx = Math.ceil(yvRowSqlLines.length / 2);
+const part2Rows = yvRowSqlLines.slice(0, halfIdx);
+const part3Rows = yvRowSqlLines.slice(halfIdx);
+
+const part2Sql = [
+  '-- ============================================================================',
+  `-- AutoParts Hub — SUPABASE SETUP PART 2 OF 3 (Run SECOND, after Part 1)`,
+  `-- Inserts Year-Variant Fitment Batch 1 of 2 (${part2Rows.length} of ${yvRowSqlLines.length} rows)`,
+  '-- ============================================================================',
+  '',
+  buildCompatBatchSql(part2Rows, true),
+  '',
+].join('\n');
+
+const part3Sql = [
+  '-- ============================================================================',
+  `-- AutoParts Hub — SUPABASE SETUP PART 3 OF 3 (Run THIRD, after Part 2)`,
+  `-- Inserts Year-Variant Fitment Batch 2 of 2 (${part3Rows.length} of ${yvRowSqlLines.length} rows)`,
+  '-- ============================================================================',
+  '',
+  buildCompatBatchSql(part3Rows, false),
+  '',
+  adminPromoFooter,
+].join('\n');
+
+const p1Path = path.join(WORKSPACE, 'supabase', 'SETUP_PART_1_SCHEMA_AND_CORE_SEED.sql');
+const p2Path = path.join(WORKSPACE, 'supabase', 'SETUP_PART_2_COMPATIBILITY_1.sql');
+const p3Path = path.join(WORKSPACE, 'supabase', 'SETUP_PART_3_COMPATIBILITY_2.sql');
+fs.writeFileSync(p1Path, part1Sql, 'utf8');
+fs.writeFileSync(p2Path, part2Sql, 'utf8');
+fs.writeFileSync(p3Path, part3Sql, 'utf8');
+console.log(`Wrote Part 1: ${p1Path} (${Math.round(fs.statSync(p1Path).size / 1024)} KB)`);
+console.log(`Wrote Part 2: ${p2Path} (${Math.round(fs.statSync(p2Path).size / 1024)} KB)`);
+console.log(`Wrote Part 3: ${p3Path} (${Math.round(fs.statSync(p3Path).size / 1024)} KB)`);
+
+const assembledFullSql = [
+  '-- ============================================================================',
+  '-- AutoParts Hub — Complete Production Supabase Setup & Live Catalog Seed',
+  '-- Includes Schema + RLS + Atomic RPCs + Storage + Exact 25 Cars / 37 Categories /',
+  '-- 390 Variants / 339 Genuine Parts / 637 Images / 6,735 Year-Variant Fitment Rows',
+  '-- Cart & Wishlist are stored strictly in browser localStorage.',
+  '-- Safe & Idempotent: can be executed cleanly via psql CLI (or use SETUP_PART_1/2/3 in SQL Editor).',
+  '-- ============================================================================',
+  '',
+  '-- === BEGIN 001_schema.sql ===',
+  m001.trim(),
+  '',
+  '-- === BEGIN 002_rls_and_functions.sql ===',
+  m002.trim(),
+  '',
+  '-- === BEGIN 003_seed.sql ===',
+  m003.trim(),
+  '',
+  '-- === BEGIN 004_storage.sql ===',
+  m004.trim(),
+  '',
+  '-- === BEGIN 006_sheet_catalog_sync.sql ===',
+  sqlText.trim(),
+  '',
+  adminPromoFooter,
+].join('\n');
+
+fs.writeFileSync(OUTPUT_SQL, assembledFullSql, 'utf8');
+console.log(`Rebuilt ${OUTPUT_SQL} cleanly (${Math.round(fs.statSync(OUTPUT_SQL).size / 1024)} KB)`);
